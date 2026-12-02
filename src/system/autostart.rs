@@ -18,7 +18,7 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::core::{BSTR, HSTRING, Interface};
 
-use crate::com::Com;
+use crate::system::com::Com;
 
 /// The `Run` keys read, under the current user and the machine (64- and 32-bit views).
 const RUN_KEYS: [(&windows_registry::Key, &str); 3] = [

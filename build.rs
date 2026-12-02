@@ -3,7 +3,7 @@
 //!
 //! The manifest asks for administrator rights (GameFocus closes apps that run with them) and per-monitor DPI.
 
-#[path = "src/art.rs"]
+#[path = "src/ui/art.rs"]
 #[allow(dead_code, reason = "the build uses only the brand drawing, not the state colors")]
 mod art;
 

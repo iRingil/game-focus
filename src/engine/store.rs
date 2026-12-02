@@ -8,11 +8,11 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::APP_NAME;
-use crate::apps::{App, AppId, AppKind, NewApp};
-use crate::control::{Launch, LaunchOrigin};
+use crate::engine::apps::{App, AppId, AppKind, NewApp};
+use crate::engine::watcher::Mode;
 use crate::i18n::Language;
-use crate::theme::ThemeChoice;
-use crate::watcher::Mode;
+use crate::system::control::{Launch, LaunchOrigin};
+use crate::ui::theme::ThemeChoice;
 
 /// Default restore delay.
 pub(crate) const DEFAULT_RESTORE_DELAY: Duration = Duration::from_secs(15);

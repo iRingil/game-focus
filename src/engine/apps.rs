@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::autostart::AutostartEntry;
-use crate::control::{Launch, StartError};
-use crate::process::{ExeGroup, LaunchInfo, ProcessError};
+use crate::system::autostart::AutostartEntry;
+use crate::system::control::{Launch, StartError};
+use crate::system::process::{ExeGroup, LaunchInfo, ProcessError};
 
 /// Which list an app belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

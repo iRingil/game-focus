@@ -5,36 +5,22 @@
 // No console window in release builds; debug builds keep it for log output.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod apps;
-mod art;
-mod autostart;
-mod com;
-mod control;
 mod engine;
-mod glyphs;
 mod i18n;
-mod icons;
-mod menu_theme;
-mod notify;
-mod process;
-mod sign_in;
-mod single_instance;
-mod store;
-mod taskbar;
-mod theme;
-mod tray;
+mod system;
 mod ui;
-mod watcher;
 
 use std::path::PathBuf;
 
 use anyhow::anyhow;
 use eframe::egui;
 
-use crate::engine::{Engine, EngineSetup};
-use crate::single_instance::{Claim, FirstInstance};
-use crate::store::{Settings, Store};
+use crate::engine::store::{Settings, Store};
+use crate::engine::{Engine, EngineSetup, apps};
+use crate::system::sign_in;
+use crate::system::single_instance::{Claim, FirstInstance};
 use crate::ui::{AppParts, GameFocusApp, Visibility};
+use crate::ui::{art, tray};
 
 /// The product name: what users and Windows see (window, tray, notifications, data folder, autostart task).
 pub(crate) const APP_NAME: &str = "GameFocus";
