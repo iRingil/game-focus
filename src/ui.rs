@@ -25,7 +25,7 @@ use crate::icons::exe_icon;
 use crate::process::ExeGroup;
 use crate::sign_in::SignInTask;
 use crate::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS, Settings, Store};
-use crate::theme;
+use crate::theme::{self, ThemeChoice};
 use crate::tray::{Tray, TrayCommand, TrayLook};
 use crate::watcher::Mode;
 
@@ -56,6 +56,9 @@ const EMBLEM_SIZE: f32 = 26.0;
 /// Height of the content of a list row, in points.
 const ROW_CONTENT_HEIGHT: f32 = 30.0;
 
+/// Height of the top bar's content, in points: the tallest control, so everything centers on one line.
+const TOP_BAR_HEIGHT: f32 = 40.0;
+
 /// Height of the memory bar, in points.
 const BAR_HEIGHT: f32 = 12.0;
 
@@ -85,6 +88,15 @@ const MEGABYTE: u64 = 1024 * 1024;
 
 /// Bytes in a gigabyte.
 const GIGABYTE: u64 = 1024 * MEGABYTE;
+
+/// How a legend item shows its part of the memory bar.
+#[derive(Debug, Clone, Copy)]
+enum Swatch {
+    /// A filled square, like a filled part.
+    Fill(Color32),
+    /// An outlined square, like the freed part and the free track.
+    Outline(Color32),
+}
 
 /// A running app offered in the picker.
 #[derive(Debug, Clone)]
@@ -154,6 +166,8 @@ pub(crate) struct GameFocusApp {
     emblem: TextureHandle,
     /// The row under the pointer at the last frame.
     hovered: Option<RowKey>,
+    /// A Browse button was clicked: the list whose exe file dialog opens after this frame's drawing.
+    browse_for: Option<AppKind>,
 }
 
 /// What [`GameFocusApp::new`] needs.
@@ -175,7 +189,7 @@ pub(crate) struct AppParts {
 impl GameFocusApp {
     /// The app from its `parts`; started to the tray, the window hides itself right after it first shows.
     pub(crate) fn new(ctx: &egui::Context, parts: AppParts) -> Self {
-        theme::apply(ctx);
+        theme::apply(ctx, parts.settings.theme);
         let drawn: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
         // Without a tray icon nothing could bring a hidden window back: it stays shown then.
         if parts.in_tray && parts.tray.is_some() {
@@ -200,6 +214,7 @@ impl GameFocusApp {
             icons: HashMap::new(),
             emblem: ctx.load_texture("emblem", emblem, egui::TextureOptions::LINEAR),
             hovered: None,
+            browse_for: None,
         }
     }
 
@@ -220,11 +235,12 @@ impl GameFocusApp {
 
     /// The color of the state: lime while apps are closed, else blue in Auto mode and gray in Manual mode (the tray
     /// icon's colors).
-    fn state_color(&self) -> Color32 {
+    fn state_color(&self, ctx: &egui::Context) -> Color32 {
+        let palette: &theme::Palette = theme::palette(ctx);
         match self.tray_look() {
-            TrayLook::AppsClosed => theme::LIME,
-            TrayLook::Watching => theme::BLUE,
-            TrayLook::Manual => theme::GRAY,
+            TrayLook::AppsClosed => palette.lime,
+            TrayLook::Watching => palette.blue,
+            TrayLook::Manual => palette.gray,
         }
     }
 
@@ -361,9 +377,10 @@ impl GameFocusApp {
         });
     }
 
-    /// Adds an app of the list `kind` chosen by its exe file.
-    fn choose_file(&mut self, kind: AppKind) {
-        let picked: Option<PathBuf> = rfd::FileDialog::new().add_filter("exe", &["exe"]).pick_file();
+    /// Adds an app of the list `kind` chosen by its exe file, in a dialog owned by the window `frame` (so it stays
+    /// above it; the window waits while it is open).
+    fn choose_file(&mut self, kind: AppKind, frame: &eframe::Frame) {
+        let picked: Option<PathBuf> = rfd::FileDialog::new().set_parent(frame).add_filter("exe", &["exe"]).pick_file();
         if let Some(exe) = picked {
             if self.apps.iter().any(|app: &App| same_file(&app.exe_path, &exe)) {
                 return;
@@ -413,11 +430,13 @@ impl GameFocusApp {
         }
     }
 
-    /// The top bar: the brand, the mode switch; on the right the actions of Manual mode and the settings.
+    /// The top bar: the brand, the mode switch; on the right the actions of Manual mode and the settings. Everything
+    /// is centered on one line.
     fn top_bar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui: &mut Ui| {
+        let size: Vec2 = Vec2::new(ui.available_width(), TOP_BAR_HEIGHT);
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui: &mut Ui| {
             ui.add(egui::Image::from_texture((self.emblem.id(), Vec2::splat(EMBLEM_SIZE))));
-            ui.label(RichText::new(APP_NAME).font(theme::display(19.0)).color(theme::TEXT));
+            ui.label(RichText::new(APP_NAME).font(theme::display(19.0)).color(theme::palette(ui.ctx()).text));
             ui.add_space(18.0);
             self.mode_switch(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
@@ -444,8 +463,8 @@ impl GameFocusApp {
     fn mode_switch(&mut self, ui: &mut Ui) {
         let mut mode: Mode = self.settings.mode;
         Frame::new()
-            .fill(theme::WELL)
-            .stroke(Stroke::new(1.0, theme::LINE))
+            .fill(theme::palette(ui.ctx()).well)
+            .stroke(Stroke::new(1.0, theme::palette(ui.ctx()).line))
             .corner_radius(CornerRadius::same(9))
             .inner_margin(Margin::same(3))
             .show(ui, |ui: &mut Ui| {
@@ -453,14 +472,20 @@ impl GameFocusApp {
                 for (option, label) in [(Mode::Auto, Text::ModeAuto), (Mode::Manual, Text::ModeManual)] {
                     let selected: bool = mode == option;
                     let text: RichText = if selected {
-                        RichText::new(self.text(label)).font(theme::strong(14.5)).color(theme::TEXT)
+                        RichText::new(self.text(label)).font(theme::strong(14.5)).color(theme::palette(ui.ctx()).text)
                     } else {
-                        RichText::new(self.text(label)).color(theme::MUTED)
+                        RichText::new(self.text(label)).color(theme::palette(ui.ctx()).muted)
                     };
-                    let fill: Color32 = if selected { theme::HOVER } else { Color32::TRANSPARENT };
+                    // The chosen segment stands up from the well: a raised plate with a rim.
+                    let palette: &theme::Palette = theme::palette(ui.ctx());
+                    let (fill, rim): (Color32, Stroke) = if selected {
+                        (palette.raised, Stroke::new(1.0, palette.line))
+                    } else {
+                        (Color32::TRANSPARENT, Stroke::NONE)
+                    };
                     let button: egui::Button<'_> = egui::Button::new(text)
                         .fill(fill)
-                        .stroke(Stroke::NONE)
+                        .stroke(rim)
                         .corner_radius(CornerRadius::same(theme::RADIUS))
                         .min_size(Vec2::new(92.0, 28.0));
                     if ui.add(button).clicked() {
@@ -473,34 +498,39 @@ impl GameFocusApp {
 
     /// The state: a glowing dot and the state line, what the mode does, the memory bar, a problem.
     fn state(&mut self, ui: &mut Ui) {
-        let color: Color32 = self.state_color();
+        let color: Color32 = self.state_color(ui.ctx());
         ui.horizontal(|ui: &mut Ui| {
             let (dot, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
             let painter: &egui::Painter = ui.painter();
             painter.add(
-                theme::glow(color, GLOW_BLUR).as_shape(Rect::from_center_size(dot.center(), Vec2::splat(12.0)), 6),
+                theme::glow(theme::palette(ui.ctx()), color, GLOW_BLUR)
+                    .as_shape(Rect::from_center_size(dot.center(), Vec2::splat(12.0)), 6),
             );
             painter.circle_filled(dot.center(), 6.0, color);
-            ui.label(RichText::new(self.status_text(Instant::now())).font(theme::display(28.0)).color(theme::TEXT));
+            ui.label(
+                RichText::new(self.status_text(Instant::now()))
+                    .font(theme::display(28.0))
+                    .color(theme::palette(ui.ctx()).text),
+            );
         });
         let hint: Text = match self.settings.mode {
             Mode::Auto => Text::ModeAutoHint,
             Mode::Manual => Text::ModeManualHint,
         };
-        ui.label(RichText::new(self.text(hint)).color(theme::MUTED));
+        ui.label(RichText::new(self.text(hint)).color(theme::palette(ui.ctx()).muted));
         ui.add_space(18.0);
         self.memory_bar(ui);
         if let Some(problem) = self.problem.clone() {
             ui.add_space(12.0);
             Frame::new()
-                .fill(theme::RED.gamma_multiply(0.12))
-                .stroke(Stroke::new(1.0, theme::RED.gamma_multiply(0.6)))
+                .fill(theme::palette(ui.ctx()).red.gamma_multiply(0.12))
+                .stroke(Stroke::new(1.0, theme::palette(ui.ctx()).red.gamma_multiply(0.6)))
                 .corner_radius(CornerRadius::same(theme::RADIUS))
                 .inner_margin(Margin::symmetric(12, 8))
                 .show(ui, |ui: &mut Ui| {
                     ui.horizontal(|ui: &mut Ui| {
                         let text: String = fill(self.language().text(Text::Problem), &[&problem]);
-                        ui.label(RichText::new(text).color(theme::RED));
+                        ui.label(RichText::new(text).color(theme::palette(ui.ctx()).red));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
                             if glyphs::button(ui, Glyph::Cross, self.text(Text::Dismiss), Tone::Normal).clicked() {
                                 self.problem = None;
@@ -511,51 +541,95 @@ impl GameFocusApp {
         }
     }
 
-    /// The memory bar: the RAM in use; the part the running background apps hold glows blue, and while apps are
-    /// closed, the part closing them freed glows lime beyond it.
+    /// The memory bar and its legend: Windows and the other apps, the running background apps (blue, glowing), and
+    /// while apps are closed what closing them freed (lime outline), then the free memory. Each part tells its name
+    /// and size on hover, and the legend below names them all, as the parts may be too narrow for text.
     fn memory_bar(&self, ui: &mut Ui) {
+        let palette: &theme::Palette = theme::palette(ui.ctx());
         let total: u64 = self.status.memory.total.max(1);
         let used: u64 = self.status.memory.used.min(total);
         let held: u64 = self.background_bytes().min(used);
+        let other: u64 = used.saturating_sub(held);
         let freed: u64 = self.status.freed.min(total.saturating_sub(used));
+        let free: u64 = total.saturating_sub(used);
         let width: f32 = ui.available_width();
         let (bar, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::new(width, BAR_HEIGHT), Sense::hover());
         let fraction = |bytes: u64| -> f32 { bar.width() * (bytes as f64 / total as f64) as f32 };
         let radius: CornerRadius = CornerRadius::same(BAR_RADIUS);
-        let painter: &egui::Painter = ui.painter();
-        painter.rect_filled(bar, radius, theme::RAISED);
+        // 1. The parts, left to right.
+        let other_end: f32 = bar.min.x + fraction(other);
         let used_end: f32 = bar.min.x + fraction(used);
-        painter.rect_filled(Rect::from_min_max(bar.min, egui::pos2(used_end, bar.max.y)), radius, theme::MEMORY);
+        let freed_end: f32 = (used_end + fraction(freed)).min(bar.max.x);
+        let span =
+            |from: f32, to: f32| -> Rect { Rect::from_min_max(egui::pos2(from, bar.min.y), egui::pos2(to, bar.max.y)) };
+        let painter: &egui::Painter = ui.painter();
+        painter.rect_filled(bar, radius, palette.track);
+        painter.rect_filled(span(bar.min.x, used_end), radius, palette.memory);
         // A part narrower than its rounded ends would read as a dot.
         let wide_enough = |part: f32| -> bool { part >= f32::from(BAR_RADIUS) * 2.0 };
-        let held_width: f32 = fraction(held);
-        if wide_enough(held_width) {
-            let part: Rect =
-                Rect::from_min_max(egui::pos2(used_end - held_width, bar.min.y), egui::pos2(used_end, bar.max.y));
-            painter.add(theme::glow(theme::BLUE, GLOW_BLUR).as_shape(part, radius));
-            painter.rect_filled(part, radius, theme::BLUE);
+        if wide_enough(used_end - other_end) {
+            let part: Rect = span(other_end, used_end);
+            painter.add(theme::glow(palette, palette.blue, GLOW_BLUR).as_shape(part, radius));
+            painter.rect_filled(part, radius, palette.blue);
         }
-        let freed_width: f32 = fraction(freed);
-        if wide_enough(freed_width) {
-            let part: Rect =
-                Rect::from_min_max(egui::pos2(used_end, bar.min.y), egui::pos2(used_end + freed_width, bar.max.y));
-            painter.add(theme::glow(theme::LIME, GLOW_BLUR).as_shape(part, radius));
-            painter.rect_stroke(part.shrink(1.0), radius, Stroke::new(2.0, theme::LIME), egui::StrokeKind::Inside);
+        if wide_enough(freed_end - used_end) {
+            let part: Rect = span(used_end, freed_end);
+            painter.add(theme::glow(palette, palette.lime, GLOW_BLUR).as_shape(part, radius));
+            painter.rect_stroke(part.shrink(1.0), radius, Stroke::new(2.0, palette.lime), egui::StrokeKind::Inside);
         }
-        ui.add_space(8.0);
+        // 2. Their names and sizes on hover.
+        let parts: [(Rect, Text, u64); 4] = [
+            (span(bar.min.x, other_end), Text::LegendOther, other),
+            (span(other_end, used_end), Text::LegendBackground, held),
+            (span(used_end, freed_end), Text::LegendFreed, freed),
+            (span(freed_end, bar.max.x), Text::LegendFree, free.saturating_sub(freed)),
+        ];
+        for (index, (rect, name, bytes)) in parts.into_iter().enumerate() {
+            if rect.width() > 0.0 && bytes > 0 {
+                let id: egui::Id = ui.scope_id().with(("memory part", index));
+                ui.interact(rect, id, Sense::hover()).on_hover_text(format!(
+                    "{}: {}",
+                    self.text(name),
+                    self.size_text(bytes)
+                ));
+            }
+        }
+        // 3. The legend, and the total on the right.
+        ui.add_space(10.0);
         ui.horizontal(|ui: &mut Ui| {
-            let in_use: String = fill(self.text(Text::MemoryInUse), &[&self.size_text(used), &self.size_text(total)]);
-            ui.label(RichText::new(in_use).font(theme::display(16.0)).color(theme::TEXT));
+            ui.spacing_mut().item_spacing.x = 6.0;
+            self.legend_item(ui, Swatch::Fill(palette.memory), Text::LegendOther, other);
+            if self.status.freed > 0 {
+                self.legend_item(ui, Swatch::Outline(palette.lime), Text::LegendFreed, self.status.freed);
+            } else {
+                self.legend_item(ui, Swatch::Fill(palette.blue), Text::LegendBackground, held);
+            }
+            self.legend_item(ui, Swatch::Outline(palette.muted), Text::LegendFree, free);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                if self.status.freed > 0 {
-                    let note: String = fill(self.text(Text::Freed), &[&self.size_text(self.status.freed)]);
-                    ui.label(RichText::new(note).font(theme::display(16.0)).color(theme::LIME));
-                } else if held > 0 {
-                    let note: String = fill(self.text(Text::HeldByApps), &[&self.size_text(held)]);
-                    ui.label(RichText::new(note).font(theme::display(16.0)).color(theme::BLUE));
-                }
+                let in_use: String =
+                    fill(self.text(Text::MemoryInUse), &[&self.size_text(used), &self.size_text(total)]);
+                ui.label(RichText::new(in_use).font(theme::display(16.0)).color(palette.text));
             });
         });
+    }
+
+    /// One item of the memory legend: its swatch, its name and its size.
+    fn legend_item(&self, ui: &mut Ui, swatch: Swatch, name: Text, bytes: u64) {
+        let (rect, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+        let corner: CornerRadius = CornerRadius::same(3);
+        match swatch {
+            Swatch::Fill(color) => {
+                ui.painter().rect_filled(rect, corner, color);
+            }
+            Swatch::Outline(color) => {
+                ui.painter()
+                    .rect_stroke(rect.shrink(0.75), corner, Stroke::new(1.5, color), egui::StrokeKind::Inside);
+            }
+        }
+        let palette: &theme::Palette = theme::palette(ui.ctx());
+        ui.label(RichText::new(self.text(name)).color(palette.muted));
+        ui.label(RichText::new(self.size_text(bytes)).font(theme::display(15.0)).color(palette.text));
+        ui.add_space(14.0);
     }
 
     /// One list: its heading with the add buttons, and below it a sunken well with its rows (or what to do while it
@@ -569,11 +643,15 @@ impl GameFocusApp {
         ui.horizontal(|ui: &mut Ui| {
             ui.label(RichText::new(self.text(title)).font(theme::strong(17.0)));
             if !rows.is_empty() {
-                ui.label(RichText::new(rows.len().to_string()).font(theme::strong(15.0)).color(theme::MUTED));
+                ui.label(
+                    RichText::new(rows.len().to_string())
+                        .font(theme::strong(15.0))
+                        .color(theme::palette(ui.ctx()).muted),
+                );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
                 if glyphs::button(ui, Glyph::Folder, self.text(Text::ChooseExe), Tone::Normal).clicked() {
-                    self.choose_file(kind);
+                    self.browse_for = Some(kind);
                 }
                 if glyphs::button(ui, Glyph::Plus, self.text(Text::AddRunning), Tone::Normal).clicked() {
                     self.open_picker(kind);
@@ -583,8 +661,8 @@ impl GameFocusApp {
         ui.add_space(8.0);
         let height: f32 = ui.available_height();
         Frame::new()
-            .fill(theme::WELL)
-            .stroke(Stroke::new(1.0, theme::LINE))
+            .fill(theme::palette(ui.ctx()).well)
+            .stroke(Stroke::new(1.0, theme::palette(ui.ctx()).line))
             .corner_radius(CornerRadius::same(theme::BIG_RADIUS))
             .inner_margin(Margin::same(8))
             .show(ui, |ui: &mut Ui| {
@@ -593,7 +671,7 @@ impl GameFocusApp {
                     ui.add_space(10.0);
                     ui.horizontal(|ui: &mut Ui| {
                         ui.add_space(8.0);
-                        ui.label(RichText::new(self.text(empty)).color(theme::MUTED));
+                        ui.label(RichText::new(self.text(empty)).color(theme::palette(ui.ctx()).muted));
                     });
                     return;
                 }
@@ -615,7 +693,7 @@ impl GameFocusApp {
         let key: RowKey = RowKey::App(app.id);
         let hovered: bool = self.hovered == Some(key);
         let icon: Option<TextureHandle> = self.icon(ui.ctx(), &app.exe_path);
-        let response: egui::InnerResponse<()> = row_frame(hovered).show(ui, |ui: &mut Ui| {
+        let response: egui::InnerResponse<()> = row_frame(theme::palette(ui.ctx()), hovered).show(ui, |ui: &mut Ui| {
             let size: Vec2 = Vec2::new(ui.available_width(), ROW_CONTENT_HEIGHT);
             ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui: &mut Ui| {
                 icon_image(ui, icon.as_ref(), &app.name);
@@ -631,12 +709,16 @@ impl GameFocusApp {
                         self.engine.send(Command::Play(app.id));
                     }
                     if self.status.closed.contains(&app.id) {
-                        chip(ui, self.text(Text::ClosedByUs), theme::AMBER);
+                        chip(ui, self.text(Text::ClosedByUs), theme::palette(ui.ctx()).amber);
                     } else if let Some(bytes) = running {
-                        let color: Color32 = if app.kind == AppKind::Game { theme::LIME } else { theme::TEXT };
+                        let color: Color32 = if app.kind == AppKind::Game {
+                            theme::palette(ui.ctx()).lime
+                        } else {
+                            theme::palette(ui.ctx()).text
+                        };
                         ui.label(RichText::new(self.size_text(bytes)).font(theme::display(15.5)).color(color));
                     } else {
-                        ui.label(RichText::new(self.text(Text::NotRunning)).color(theme::MUTED));
+                        ui.label(RichText::new(self.text(Text::NotRunning)).color(theme::palette(ui.ctx()).muted));
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui: &mut Ui| {
                         ui.add(egui::Label::new(RichText::new(&app.name).font(theme::strong(14.5))).truncate())
@@ -668,11 +750,36 @@ impl GameFocusApp {
         }
         let mut close: bool = false;
         let width: f32 = SETTINGS_WIDTH.min(ctx.content_rect().width() - 80.0);
-        let response: egui::ModalResponse<()> =
-            egui::Modal::new(egui::Id::unique("settings")).frame(dialog_frame()).show(ctx, |ui: &mut Ui| {
+        let response: egui::ModalResponse<()> = egui::Modal::new(egui::Id::unique("settings"))
+            .frame(dialog_frame(theme::palette(ctx)))
+            .show(ctx, |ui: &mut Ui| {
                 ui.set_width(width);
                 ui.label(RichText::new(self.text(Text::Settings)).font(theme::strong(19.0)));
                 ui.add_space(16.0);
+                // 0. Theme.
+                self.setting_row(ui, Text::Theme, Text::ThemeInfo, |app: &mut Self, ui: &mut Ui| {
+                    let mut choice: ThemeChoice = app.settings.theme;
+                    let label = |choice: ThemeChoice| -> &'static str {
+                        match choice {
+                            ThemeChoice::Auto => app.text(Text::ThemeAuto),
+                            ThemeChoice::Dark => app.text(Text::ThemeDark),
+                            ThemeChoice::Light => app.text(Text::ThemeLight),
+                        }
+                    };
+                    egui::ComboBox::from_id_salt("theme")
+                        .width(SETTING_CONTROL_WIDTH)
+                        .selected_text(label(choice))
+                        .show_ui(ui, |ui: &mut Ui| {
+                            for option in ThemeChoice::ALL {
+                                ui.selectable_value(&mut choice, option, label(option));
+                            }
+                        });
+                    if choice != app.settings.theme {
+                        app.settings.theme = choice;
+                        app.save_settings();
+                        theme::set_choice(ui.ctx(), choice);
+                    }
+                });
                 // 1. Restore delay.
                 self.setting_row(ui, Text::RestoreDelay, Text::RestoreDelayInfo, |app: &mut Self, ui: &mut Ui| {
                     let mut seconds: u64 = app.settings.restore_delay.as_secs();
@@ -754,7 +861,7 @@ impl GameFocusApp {
     fn setting_row(&mut self, ui: &mut Ui, label: Text, info: Text, control: impl FnOnce(&mut Self, &mut Ui)) {
         let size: Vec2 = Vec2::new(ui.available_width(), 40.0);
         ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui: &mut Ui| {
-            ui.label(RichText::new(self.text(label)).color(theme::TEXT));
+            ui.label(RichText::new(self.text(label)).color(theme::palette(ui.ctx()).text));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
                 glyphs::info(ui, self.text(info));
                 ui.add_space(4.0);
@@ -764,7 +871,8 @@ impl GameFocusApp {
         let rule: f32 = ui.cursor().top();
         let left: f32 = ui.min_rect().left();
         let right: f32 = left + ui.available_width();
-        ui.painter().hline(left..=right, rule, Stroke::new(1.0, theme::LINE.gamma_multiply(0.5)));
+        ui.painter()
+            .hline(left..=right, rule, Stroke::new(1.0, theme::palette(ui.ctx()).line.gamma_multiply(0.5)));
         ui.add_space(2.0);
     }
 
@@ -780,11 +888,12 @@ impl GameFocusApp {
         let list_height: f32 = (screen.height() - 260.0).clamp(PICKER_MIN_LIST, PICKER_MAX_LIST);
         let mut picked: Option<usize> = None;
         let mut close: bool = false;
-        let response: egui::ModalResponse<()> =
-            egui::Modal::new(egui::Id::unique("picker")).frame(dialog_frame()).show(ctx, |ui: &mut Ui| {
+        let response: egui::ModalResponse<()> = egui::Modal::new(egui::Id::unique("picker"))
+            .frame(dialog_frame(theme::palette(ctx)))
+            .show(ctx, |ui: &mut Ui| {
                 ui.set_width(width);
                 ui.label(RichText::new(self.text(title)).font(theme::strong(19.0)));
-                ui.label(RichText::new(self.text(Text::PickerHint)).color(theme::MUTED));
+                ui.label(RichText::new(self.text(Text::PickerHint)).color(theme::palette(ui.ctx()).muted));
                 ui.add_space(10.0);
                 let search: egui::Response = ui.add(
                     egui::TextEdit::singleline(&mut picker.search)
@@ -815,7 +924,9 @@ impl GameFocusApp {
                     .show(ui, |ui: &mut Ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         if shown.is_empty() {
-                            ui.label(RichText::new(self.text(Text::NothingFound)).color(theme::MUTED));
+                            ui.label(
+                                RichText::new(self.text(Text::NothingFound)).color(theme::palette(ui.ctx()).muted),
+                            );
                         }
                         for index in shown {
                             let Some(candidate) = picker.candidates.get(index).cloned() else { continue };
@@ -864,21 +975,24 @@ impl GameFocusApp {
         let key: RowKey = RowKey::Candidate(index);
         let hovered: bool = self.hovered == Some(key);
         let icon: Option<TextureHandle> = self.icon(ui.ctx(), &candidate.group.exe_path);
-        let response: egui::InnerResponse<()> = row_frame(hovered).show(ui, |ui: &mut Ui| {
+        let response: egui::InnerResponse<()> = row_frame(theme::palette(ui.ctx()), hovered).show(ui, |ui: &mut Ui| {
             ui.horizontal(|ui: &mut Ui| {
                 icon_image(ui, icon.as_ref(), &candidate.name);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
                     // A plus at the right end while hovered: the row adds the app.
                     let (slot, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
                     if hovered {
-                        glyphs::paint(ui.painter(), slot.center(), Glyph::Plus, theme::LIME);
+                        glyphs::paint(ui.painter(), slot.center(), Glyph::Plus, theme::palette(ui.ctx()).lime);
                     }
                     ui.label(RichText::new(self.size_text(candidate.bytes)).font(theme::display(15.5)));
                     ui.with_layout(Layout::top_down(Align::Min), |ui: &mut Ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(RichText::new(&candidate.name).font(theme::strong(14.5))).truncate());
                         let path: String = candidate.group.exe_path.display().to_string();
-                        ui.add(egui::Label::new(RichText::new(path).small().color(theme::MUTED)).truncate());
+                        ui.add(
+                            egui::Label::new(RichText::new(path).small().color(theme::palette(ui.ctx()).muted))
+                                .truncate(),
+                        );
                     });
                 });
             });
@@ -893,20 +1007,20 @@ impl GameFocusApp {
     }
 }
 
-/// The frame of the dialogs.
-fn dialog_frame() -> Frame {
+/// The frame of the dialogs in `palette`.
+fn dialog_frame(palette: &theme::Palette) -> Frame {
     Frame::new()
-        .fill(theme::SURFACE)
-        .stroke(Stroke::new(1.0, theme::LINE))
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.line))
         .corner_radius(CornerRadius::same(theme::BIG_RADIUS))
         .inner_margin(Margin::same(24))
-        .shadow(egui::Shadow { offset: [0, 10], blur: 40, spread: 0, color: Color32::from_black_alpha(140) })
+        .shadow(egui::Shadow { offset: [0, 10], blur: 40, spread: 0, color: Color32::from_black_alpha(palette.shadow) })
 }
 
-/// The frame of a row: raised, lighter and rimmed while hovered.
-fn row_frame(hovered: bool) -> Frame {
+/// The frame of a row in `palette`: raised, lighter and rimmed while hovered.
+fn row_frame(palette: &theme::Palette, hovered: bool) -> Frame {
     let (fill, rim): (Color32, Color32) =
-        if hovered { (theme::HOVER, theme::LINE) } else { (theme::RAISED, Color32::TRANSPARENT) };
+        if hovered { (palette.hover, palette.line) } else { (palette.raised, Color32::TRANSPARENT) };
     Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0, rim))
@@ -918,9 +1032,11 @@ fn row_frame(hovered: bool) -> Frame {
 fn remove_cross(ui: &mut Ui, shown: bool) -> egui::Response {
     let (rect, response): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
     if shown {
-        let color: Color32 = if response.hovered() { theme::RED } else { theme::MUTED };
+        let color: Color32 =
+            if response.hovered() { theme::palette(ui.ctx()).red } else { theme::palette(ui.ctx()).muted };
         if response.hovered() {
-            ui.painter().rect_filled(rect, CornerRadius::same(6), theme::RED.gamma_multiply(0.15));
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(6), theme::palette(ui.ctx()).red.gamma_multiply(0.15));
         }
         glyphs::paint(ui.painter(), rect.center(), Glyph::Cross, color);
     }
@@ -935,10 +1051,10 @@ fn icon_image(ui: &mut Ui, icon: Option<&TextureHandle>, name: &str) {
         }
         None => {
             let (rect, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::hover());
-            ui.painter().rect_filled(rect, CornerRadius::same(5), theme::MEMORY);
+            ui.painter().rect_filled(rect, CornerRadius::same(5), theme::palette(ui.ctx()).memory);
             let letter: String =
                 name.chars().next().map(|first: char| first.to_uppercase().collect()).unwrap_or_default();
-            glyphs::centered_text(ui.painter(), rect, letter, theme::strong(12.0), theme::TEXT);
+            glyphs::centered_text(ui.painter(), rect, letter, theme::strong(12.0), theme::palette(ui.ctx()).text);
         }
     }
 }
@@ -1009,23 +1125,27 @@ impl eframe::App for GameFocusApp {
         }
     }
 
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.drawn.store(true, Ordering::Release);
         let bar: Frame = Frame::new()
-            .fill(theme::SURFACE)
+            .fill(theme::palette(ui.ctx()).surface)
             .inner_margin(Margin::symmetric(20, 12))
-            .stroke(Stroke::new(1.0, theme::LINE.gamma_multiply(0.6)));
+            .stroke(Stroke::new(1.0, theme::palette(ui.ctx()).line.gamma_multiply(0.6)));
         egui::Panel::top("bar")
             .frame(bar)
             .show_separator_line(false)
             .show(ui, |ui: &mut Ui| self.top_bar(ui));
-        let state: Frame =
-            Frame::new().fill(theme::SURFACE).inner_margin(Margin { left: 24, right: 24, top: 18, bottom: 22 });
+        let state: Frame = Frame::new().fill(theme::palette(ui.ctx()).surface).inner_margin(Margin {
+            left: 24,
+            right: 24,
+            top: 18,
+            bottom: 22,
+        });
         egui::Panel::top("state")
             .frame(state)
             .show_separator_line(false)
             .show(ui, |ui: &mut Ui| self.state(ui));
-        let lists: Frame = Frame::new().fill(theme::BACKGROUND).inner_margin(Margin::same(20));
+        let lists: Frame = Frame::new().fill(theme::palette(ui.ctx()).background).inner_margin(Margin::same(20));
         egui::CentralPanel::default_margins().frame(lists).show(ui, |ui: &mut Ui| {
             // Two equal halves with a gutter between them.
             let gutter: f32 = 20.0;
@@ -1045,6 +1165,9 @@ impl eframe::App for GameFocusApp {
         let ctx: egui::Context = ui.ctx().clone();
         self.picker_dialog(&ctx);
         self.settings_dialog(&ctx);
+        if let Some(kind) = self.browse_for.take() {
+            self.choose_file(kind, frame);
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

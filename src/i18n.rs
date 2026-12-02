@@ -143,10 +143,6 @@ pub(crate) enum Text {
     Problem,
     /// Memory line: {0} in use of {1} in all.
     MemoryInUse,
-    /// Memory line: the listed background apps hold {0}.
-    HeldByApps,
-    /// Memory line: closing the background apps freed {0}.
-    Freed,
     /// An app of the list does not run.
     NotRunning,
     /// Unit: gigabytes.
@@ -175,6 +171,24 @@ pub(crate) enum Text {
     RestoreDelayInfo,
     /// Info of the language setting.
     LanguageInfo,
+    /// Setting: the theme.
+    Theme,
+    /// Theme choice: as Windows.
+    ThemeAuto,
+    /// Theme choice: dark.
+    ThemeDark,
+    /// Theme choice: light.
+    ThemeLight,
+    /// Info of the theme setting.
+    ThemeInfo,
+    /// Memory legend: Windows and the apps not listed.
+    LegendOther,
+    /// Memory legend: the listed background apps.
+    LegendBackground,
+    /// Memory legend: what closing the background apps freed.
+    LegendFreed,
+    /// Memory legend: free memory.
+    LegendFree,
 }
 
 impl Text {
@@ -228,8 +242,6 @@ impl Text {
             Self::NotStarted => ("Not started: {0}", "Не запустились: {0}"),
             Self::Problem => ("{0}", "{0}"),
             Self::MemoryInUse => ("{0} of {1} in use", "Занято {0} из {1}"),
-            Self::HeldByApps => ("Background apps hold {0}", "Фоновые программы занимают {0}"),
-            Self::Freed => ("{0} freed", "Освобождено {0}"),
             Self::NotRunning => ("not running", "не запущена"),
             Self::Gigabytes => ("GB", "ГБ"),
             Self::Megabytes => ("MB", "МБ"),
@@ -257,6 +269,18 @@ impl Text {
                 "Сколько секунд после закрытия игры ждать, прежде чем запустить фоновые программы. Если игра за это \
                  время запустится снова, они останутся закрытыми.",
             ),
+            Self::Theme => ("Theme", "Тема"),
+            Self::ThemeAuto => ("As in Windows", "Как в Windows"),
+            Self::ThemeDark => ("Dark", "Тёмная"),
+            Self::ThemeLight => ("Light", "Светлая"),
+            Self::ThemeInfo => (
+                "As in Windows follows the app theme of Windows when it changes.",
+                "«Как в Windows» следует за темой приложений Windows, когда она меняется.",
+            ),
+            Self::LegendOther => ("Windows and other apps", "Windows и другие программы"),
+            Self::LegendBackground => ("Background apps", "Фоновые программы"),
+            Self::LegendFreed => ("Freed", "Освобождено"),
+            Self::LegendFree => ("Free", "Свободно"),
             Self::LanguageInfo => (
                 "Picked from the language of Windows on the first start.",
                 "При первом запуске выбирается по языку Windows.",
@@ -287,15 +311,13 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 8] = [
+        let texts: [Text; 6] = [
             Text::StatusPlaying,
             Text::StatusRestoring,
             Text::StatusClosed,
             Text::NotClosed,
             Text::NotStarted,
             Text::MemoryInUse,
-            Text::HeldByApps,
-            Text::Freed,
         ];
         for text in texts {
             for place in ["{0}", "{1}"] {
