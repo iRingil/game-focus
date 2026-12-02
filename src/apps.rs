@@ -85,11 +85,12 @@ impl NewApp {
         Ok(Self { kind, name: display_name(&group.exe_path), exe_path: group.exe_path.clone(), launch })
     }
 
-    /// An app taken from its exe file (not running). An Unreal Engine game's stub exe is replaced with the game's own
-    /// exe: the stub only starts that one and exits, so the stub would never be seen running.
+    /// An app taken from its exe file (not running). For an Unreal Engine game's stub exe, the game's own exe is
+    /// watched (the stub only starts it and exits, so the stub is never seen running) and the stub is what Play
+    /// starts (as the user would; it may pass the game its settings).
     pub(crate) fn from_file(kind: AppKind, exe: &Path, autostart: &[AutostartEntry]) -> Self {
-        let exe: PathBuf = unreal_game(exe).unwrap_or_else(|| exe.to_path_buf());
-        Self { kind, name: display_name(&exe), launch: Launch::of_file(&exe, autostart), exe_path: exe }
+        let watched: PathBuf = unreal_game(exe).unwrap_or_else(|| exe.to_path_buf());
+        Self { kind, name: display_name(&watched), launch: Launch::of_file(exe, autostart), exe_path: watched }
     }
 }
 
