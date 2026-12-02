@@ -12,7 +12,7 @@ use windows::Wdk::System::Threading::{
     NtQueryInformationProcess, PROCESSINFOCLASS, ProcessBasicInformation, ProcessCommandLineInformation,
 };
 use windows::Win32::Foundation::{
-    APPMODEL_ERROR_NO_APPLICATION, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE, NTSTATUS,
+    APPMODEL_ERROR_NO_APPLICATION, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, FILETIME, HANDLE, NTSTATUS,
     STATUS_INFO_LENGTH_MISMATCH,
 };
 use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
@@ -25,8 +25,8 @@ use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
-    OpenProcess, OpenProcessToken, PEB, PROCESS_ACCESS_RIGHTS, PROCESS_BASIC_INFORMATION, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW,
+    GetProcessTimes, OpenProcess, OpenProcessToken, PEB, PROCESS_ACCESS_RIGHTS, PROCESS_BASIC_INFORMATION,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW,
 };
 use windows::core::{Owned, PWSTR};
 
@@ -181,6 +181,20 @@ impl OpenedProcess {
         let handle: Owned<HANDLE> =
             unsafe { Owned::new(OpenProcess(access, false, pid).map_err(ProcessError::win32("OpenProcess"))?) };
         Ok(Self { handle })
+    }
+
+    /// When the process started, in Windows file time (100 ns since 1601).
+    ///
+    /// # Errors
+    ///
+    /// Fails when Windows cannot give the process's times.
+    fn start_time(&self) -> Result<u64, ProcessError> {
+        let (mut creation, mut exit, mut kernel, mut user): (FILETIME, FILETIME, FILETIME, FILETIME) =
+            Default::default();
+        // SAFETY: the four out pointers are valid FILETIMEs; the handle has PROCESS_QUERY_LIMITED_INFORMATION.
+        unsafe { GetProcessTimes(*self.handle, &raw mut creation, &raw mut exit, &raw mut kernel, &raw mut user) }
+            .map_err(ProcessError::win32("GetProcessTimes"))?;
+        Ok((u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime))
     }
 
     /// Full path of the process's exe.
@@ -476,30 +490,53 @@ impl ExeGroup {
     ///
     /// Fails when the process list or this process's session cannot be read.
     pub(crate) fn running_in_own_session() -> Result<Vec<Self>, ProcessError> {
-        let own_session: u32 = ProcessEntry { pid: std::process::id(), parent_pid: 0 }.session_id()?;
-        let mut processes: Vec<(u32, u32, PathBuf)> = Vec::new();
-        for entry in ProcessEntry::list_all()? {
-            if entry.session_id().ok() != Some(own_session) {
-                continue;
-            }
-            let path: Result<PathBuf, ProcessError> = OpenedProcess::open(entry.pid, PROCESS_QUERY_LIMITED_INFORMATION)
-                .and_then(|process: OpenedProcess| process.exe_path());
-            if let Ok(path) = path {
-                processes.push((entry.pid, entry.parent_pid, path));
-            }
-        }
-        Ok(Self::group(&processes))
+        Ok(Self::group(&own_session_processes()?))
     }
 
     /// The memory the app's processes hold for themselves (private bytes, what closing it frees), in bytes; processes
     /// that cannot be read count as nothing.
     pub(crate) fn private_bytes(&self) -> u64 {
-        self.pids
-            .iter()
-            .filter_map(|&pid: &u32| OpenedProcess::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok())
-            .filter_map(|process: OpenedProcess| process.private_bytes().ok())
-            .fold(0, u64::saturating_add)
+        private_bytes(&self.pids)
     }
+}
+
+/// The processes of this desktop session (services of session 0 left out): (`pid`, `parent_pid`, exe path); processes
+/// whose exe path cannot be read are left out.
+///
+/// # Errors
+///
+/// Fails when the process list or this process's session cannot be read.
+pub(crate) fn own_session_processes() -> Result<Vec<(u32, u32, PathBuf)>, ProcessError> {
+    let own_session: u32 = ProcessEntry { pid: std::process::id(), parent_pid: 0 }.session_id()?;
+    let mut processes: Vec<(u32, u32, PathBuf)> = Vec::new();
+    for entry in ProcessEntry::list_all()? {
+        if entry.session_id().ok() != Some(own_session) {
+            continue;
+        }
+        let path: Result<PathBuf, ProcessError> = OpenedProcess::open(entry.pid, PROCESS_QUERY_LIMITED_INFORMATION)
+            .and_then(|process: OpenedProcess| process.exe_path());
+        if let Ok(path) = path {
+            processes.push((entry.pid, entry.parent_pid, path));
+        }
+    }
+    Ok(processes)
+}
+
+/// When process `pid` started (Windows file time), if it runs and can be read: tells a process from a later one that
+/// got its id again.
+pub(crate) fn start_time(pid: u32) -> Option<u64> {
+    OpenedProcess::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)
+        .and_then(|process: OpenedProcess| process.start_time())
+        .ok()
+}
+
+/// The memory the processes `pids` hold for themselves (private bytes), in bytes; processes that cannot be read count
+/// as nothing.
+pub(crate) fn private_bytes(pids: &[u32]) -> u64 {
+    pids.iter()
+        .filter_map(|&pid: &u32| OpenedProcess::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok())
+        .filter_map(|process: OpenedProcess| process.private_bytes().ok())
+        .fold(0, u64::saturating_add)
 }
 
 /// How much of the computer's RAM is in use.

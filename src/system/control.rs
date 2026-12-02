@@ -264,10 +264,12 @@ impl Launch {
     /// Starts the app: with administrator rights (GameFocus's own) when it ran with them, else with the rights of the
     /// signed-in user's desktop (Explorer's). Nothing of GameFocus is inherited: no handles, no console.
     ///
+    /// Returns the started process's id.
+    ///
     /// # Errors
     ///
     /// Fails when Windows refuses to start the process, or the desktop's rights cannot be had.
-    pub(crate) fn start(&self) -> Result<(), StartError> {
+    pub(crate) fn start(&self) -> Result<u32, StartError> {
         let program: HSTRING = HSTRING::from(self.program.as_os_str());
         let mut line: Vec<u16> = format!("\"{}\" {}", self.program.display(), self.arguments)
             .trim_end()
@@ -323,7 +325,7 @@ impl Launch {
         }
         // SAFETY: the handles were just returned to us and are owned only here; dropping closes them.
         drop(unsafe { (Owned::new(started.hProcess), Owned::new(started.hThread)) });
-        Ok(())
+        Ok(started.dwProcessId)
     }
 }
 
@@ -509,7 +511,7 @@ mod tests {
             let outcome: Result<CloseOutcome, ProcessError> = close(group, GRACE);
             println!("   close: {outcome:?} after {:.1} s", started.elapsed().as_secs_f32());
             thread::sleep(Duration::from_secs(1));
-            let restarted: Result<(), StartError> = launch.and_then(|launch: Launch| launch.start());
+            let restarted: Result<u32, StartError> = launch.and_then(|launch: Launch| launch.start());
             println!("   start: {:?}", restarted.map_err(|error: StartError| error.to_string()));
             thread::sleep(SETTLE);
             let groups: Vec<ExeGroup> = ExeGroup::running_in_own_session().expect("process list");
