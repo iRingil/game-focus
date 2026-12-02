@@ -1,7 +1,6 @@
 //! The worker thread: watches the running processes, closes and starts the apps, and reports to the window.
 //!
 //! The window sends [`Command`]s and gets [`Status`] back; failures to close or start an app become toasts.
-#![allow(dead_code, reason = "wired into the app in a later step")]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

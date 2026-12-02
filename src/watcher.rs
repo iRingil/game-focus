@@ -1,6 +1,5 @@
 //! Auto mode's decisions: when a game starts, close the background apps; when no game has run for the restore delay,
 //! start them again. Pure logic: the caller says which game runs and what time it is.
-#![allow(dead_code, reason = "wired into the app in a later step")]
 
 use std::time::{Duration, Instant};
 

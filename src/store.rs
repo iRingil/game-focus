@@ -1,7 +1,6 @@
 //! Settings and state in SQLite (`%LOCALAPPDATA%\GameFocus\GameFocus.sqlite`): the two lists, the settings, and the
 //! apps closed now with how to start them again — so a restart of GameFocus or of Windows during a game still knows
 //! what to bring back.
-#![allow(dead_code, reason = "wired into the app in a later step")]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -115,6 +114,7 @@ impl Store {
     }
 
     /// A database in memory, for tests.
+    #[cfg(test)]
     ///
     /// # Errors
     ///

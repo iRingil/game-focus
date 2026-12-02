@@ -2,7 +2,6 @@
 //!
 //! The list comes from a Toolhelp snapshot; the launch (exe path, command line, current directory, rights, MSIX
 //! package) is read from one process on demand.
-#![allow(dead_code, reason = "prototype: used by the live test until the app is built")]
 
 use std::ffi::OsString;
 use std::mem::offset_of;
@@ -79,8 +78,6 @@ pub(crate) struct ProcessEntry {
     pub(crate) pid: u32,
     /// Id of the process that started it (may no longer exist, or be reused).
     pub(crate) parent_pid: u32,
-    /// File name of the exe, without the folder.
-    pub(crate) exe_name: String,
 }
 
 impl ProcessEntry {
@@ -105,11 +102,7 @@ impl ProcessEntry {
         // SAFETY: `entry` is a valid PROCESSENTRY32W with `dwSize` set; the snapshot handle is alive.
         let mut next: windows::core::Result<()> = unsafe { Process32FirstW(*snapshot, &raw mut entry) };
         while next.is_ok() {
-            processes.push(Self {
-                pid: entry.th32ProcessID,
-                parent_pid: entry.th32ParentProcessID,
-                exe_name: from_wide_until_nul(&entry.szExeFile),
-            });
+            processes.push(Self { pid: entry.th32ProcessID, parent_pid: entry.th32ParentProcessID });
             // SAFETY: as above.
             next = unsafe { Process32NextW(*snapshot, &raw mut entry) };
         }
@@ -464,8 +457,7 @@ impl ExeGroup {
     ///
     /// Fails when the process list or this process's session cannot be read.
     pub(crate) fn running_in_own_session() -> Result<Vec<Self>, ProcessError> {
-        let own_session: u32 =
-            ProcessEntry { pid: std::process::id(), parent_pid: 0, exe_name: String::new() }.session_id()?;
+        let own_session: u32 = ProcessEntry { pid: std::process::id(), parent_pid: 0 }.session_id()?;
         let mut processes: Vec<(u32, u32, PathBuf)> = Vec::new();
         for entry in ProcessEntry::list_all()? {
             if entry.session_id().ok() != Some(own_session) {
@@ -571,9 +563,8 @@ mod tests {
         );
 
         // The apps of this desktop session, one row per exe.
-        let own_session: u32 = ProcessEntry { pid: std::process::id(), parent_pid: 0, exe_name: String::new() }
-            .session_id()
-            .expect("own session");
+        let own_session: u32 =
+            ProcessEntry { pid: std::process::id(), parent_pid: 0 }.session_id().expect("own session");
         let mut processes: Vec<(u32, u32, PathBuf)> = Vec::new();
         for entry in &all {
             if entry.session_id().ok() != Some(own_session) {
@@ -583,7 +574,7 @@ mod tests {
                 .and_then(|process: OpenedProcess| process.exe_path());
             match path {
                 Ok(path) => processes.push((entry.pid, entry.parent_pid, path)),
-                Err(error) => println!("[{}] {}: {error}", entry.pid, entry.exe_name),
+                Err(error) => println!("[{}]: {error}", entry.pid),
             }
         }
         for group in ExeGroup::group(&processes) {

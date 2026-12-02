@@ -2,7 +2,6 @@
 //!
 //! Closing asks every top-level window of the app to close (WM_CLOSE) and terminates what is still running after a
 //! grace period; starting uses the app's autostart switches, or the launch read from the running process.
-#![allow(dead_code, reason = "wired into the app in a later step")]
 
 use std::path::{Path, PathBuf};
 use std::thread;

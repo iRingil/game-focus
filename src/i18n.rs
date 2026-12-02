@@ -1,5 +1,4 @@
 //! Interface languages: English (the main one) and Russian, and every text the user sees in both.
-#![allow(dead_code, reason = "wired into the app in a later step")]
 
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
