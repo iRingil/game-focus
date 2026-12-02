@@ -290,9 +290,10 @@ fn visuals(palette: &Palette, base: egui::Visuals) -> egui::Visuals {
     visuals
 }
 
+/// APCA (the contrast method of the WCAG 3 draft, version 0.0.98G), for the tests of the colors.
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) mod apca {
+    use eframe::egui::Color32;
 
     /// Luminance of a color as APCA takes it: a plain 2.4 power per channel, with very dark colors lifted a little.
     fn luminance(color: Color32) -> f64 {
@@ -304,7 +305,7 @@ mod tests {
 
     /// Perceptual contrast Lc of `text` on `ground` by APCA (WCAG 3 draft, version 0.0.98G), as a magnitude: about 0
     /// for no contrast, 106 for black on white.
-    fn contrast(text: Color32, ground: Color32) -> f64 {
+    pub(crate) fn contrast(text: Color32, ground: Color32) -> f64 {
         let (text, ground): (f64, f64) = (luminance(text), luminance(ground));
         if (ground - text).abs() < 0.000_5 {
             return 0.0;
@@ -316,6 +317,12 @@ mod tests {
         };
         if lightness.abs() < 0.1 { 0.0 } else { (lightness.abs() - 0.027) * 100.0 }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::apca::contrast;
+    use super::*;
 
     /// The measure matches the values of the APCA reference implementation.
     #[test]

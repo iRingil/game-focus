@@ -7,8 +7,12 @@ use eframe::egui;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use eframe::egui::Color32;
+
 use crate::art;
 use crate::i18n::{Language, Text};
+use crate::taskbar::TaskbarTheme;
+use crate::theme;
 use crate::watcher::Mode;
 
 /// Size of the tray icon image, in pixels (Windows scales it to the tray).
@@ -41,12 +45,17 @@ pub(crate) enum TrayLook {
 }
 
 impl TrayLook {
-    /// The color of the reticle.
-    fn color(self) -> [u8; 4] {
+    /// The color of the emblem on a taskbar of `taskbar`'s theme: the window's palette of the same lightness (the
+    /// neon on a dark taskbar, its deep variants on a light one).
+    fn color(self, taskbar: TaskbarTheme) -> Color32 {
+        let palette: &theme::Palette = match taskbar {
+            TaskbarTheme::Dark => &theme::DARK,
+            TaskbarTheme::Light => &theme::LIGHT,
+        };
         match self {
-            Self::Watching => art::BLUE,
-            Self::AppsClosed => art::LIME,
-            Self::Manual => art::GRAY,
+            Self::Watching => palette.blue,
+            Self::AppsClosed => palette.lime,
+            Self::Manual => palette.gray,
         }
     }
 }
@@ -83,6 +92,8 @@ pub(crate) struct Tray {
     exit: MenuItem,
     /// What the icon shows now.
     look: TrayLook,
+    /// The taskbar theme the icon is drawn for.
+    taskbar: TaskbarTheme,
     /// Commands from the icon and its menu, sent by the event handlers.
     commands: Receiver<TrayCommand>,
 }
@@ -120,8 +131,9 @@ impl Tray {
             &exit,
         ])?;
         let look: TrayLook = if mode == Mode::Auto { TrayLook::Watching } else { TrayLook::Manual };
+        let taskbar: TaskbarTheme = TaskbarTheme::current();
         let icon: TrayIcon = TrayIconBuilder::new()
-            .with_icon(image(look)?)
+            .with_icon(image(look, taskbar)?)
             .with_tooltip(crate::APP_NAME)
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
@@ -149,7 +161,7 @@ impl Tray {
                 forward(&sender, &menu_ctx, *command);
             }
         }));
-        Ok(Self { icon, open, auto, manual, close_all, start_all, exit, look, commands })
+        Ok(Self { icon, open, auto, manual, close_all, start_all, exit, look, taskbar, commands })
     }
 
     /// Relabels the menu in `language`.
@@ -170,15 +182,16 @@ impl Tray {
         self.start_all.set_enabled(mode == Mode::Manual);
     }
 
-    /// Shows `look` and `tooltip`.
-    pub(crate) fn show(&mut self, look: TrayLook, tooltip: &str) {
-        if look != self.look {
-            match image(look) {
+    /// Shows `look`, drawn for a taskbar of `taskbar`'s theme, and `tooltip`.
+    pub(crate) fn show(&mut self, look: TrayLook, taskbar: TaskbarTheme, tooltip: &str) {
+        if (look, taskbar) != (self.look, self.taskbar) {
+            match image(look, taskbar) {
                 Ok(icon) => {
                     if let Err(error) = self.icon.set_icon(Some(icon)) {
                         log::warn!("cannot change the tray icon: {error}");
                     }
                     self.look = look;
+                    self.taskbar = taskbar;
                 }
                 Err(error) => log::warn!("cannot draw the tray icon: {error}"),
             }
@@ -194,14 +207,42 @@ impl Tray {
     }
 }
 
-/// The tray image for `look`.
-fn image(look: TrayLook) -> Result<Icon, tray_icon::BadIcon> {
-    Icon::from_rgba(art::emblem(ICON_SIZE, art::Palette::single(look.color())), ICON_SIZE, ICON_SIZE)
+/// The tray image for `look` on a taskbar of `taskbar`'s theme.
+fn image(look: TrayLook, taskbar: TaskbarTheme) -> Result<Icon, tray_icon::BadIcon> {
+    let palette: art::Palette = art::Palette::single(look.color(taskbar).to_array());
+    Icon::from_rgba(art::emblem(ICON_SIZE, palette), ICON_SIZE, ICON_SIZE)
 }
 
 /// Queues `command` and wakes the window so it gets handled at once.
 fn forward(sender: &Sender<TrayCommand>, ctx: &egui::Context, command: TrayCommand) {
     if sender.send(command).is_ok() {
         ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::apca::contrast;
+
+    /// Backgrounds of Windows 11's taskbar (with and without its transparency effects) for each theme.
+    fn taskbar_grounds(taskbar: TaskbarTheme) -> [Color32; 2] {
+        match taskbar {
+            TaskbarTheme::Dark => [Color32::from_rgb(0x1C, 0x1C, 0x1C), Color32::from_rgb(0x2B, 0x2B, 0x2B)],
+            TaskbarTheme::Light => [Color32::from_rgb(0xEE, 0xEE, 0xEE), Color32::from_rgb(0xF9, 0xF9, 0xF9)],
+        }
+    }
+
+    /// Every look of the icon stands out from both taskbars (APCA Lc 45, as a small mark that must be told apart).
+    #[test]
+    fn the_icon_stands_out_on_both_taskbars() {
+        for taskbar in [TaskbarTheme::Dark, TaskbarTheme::Light] {
+            for look in [TrayLook::Watching, TrayLook::AppsClosed, TrayLook::Manual] {
+                for ground in taskbar_grounds(taskbar) {
+                    let lc: f64 = contrast(look.color(taskbar), ground);
+                    assert!(lc >= 45.0, "{look:?} on a {taskbar:?} taskbar {ground:?}: Lc {lc:.1}");
+                }
+            }
+        }
     }
 }
