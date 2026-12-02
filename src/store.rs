@@ -11,6 +11,7 @@ use crate::APP_NAME;
 use crate::apps::{App, AppId, AppKind, NewApp};
 use crate::control::{Launch, LaunchOrigin};
 use crate::i18n::Language;
+use crate::theme::ThemeChoice;
 use crate::watcher::Mode;
 
 /// Default restore delay.
@@ -102,6 +103,8 @@ pub(crate) struct Settings {
     pub(crate) language: Language,
     /// What the window's close button does.
     pub(crate) close_action: CloseAction,
+    /// The theme of the window.
+    pub(crate) theme: ThemeChoice,
 }
 
 /// An app closed by GameFocus, with how to start it again.
@@ -304,7 +307,9 @@ impl Store {
             .setting("close_action")?
             .and_then(|key: String| CloseAction::from_key(&key))
             .unwrap_or_default();
-        Ok(Settings { mode, restore_delay, language, close_action })
+        let theme: ThemeChoice =
+            self.setting("theme")?.and_then(|key: String| ThemeChoice::from_key(&key)).unwrap_or_default();
+        Ok(Settings { mode, restore_delay, language, close_action, theme })
     }
 
     /// Saves `settings`.
@@ -316,7 +321,8 @@ impl Store {
         self.set_setting("mode", settings.mode.key())?;
         self.set_setting("restore_delay", &settings.restore_delay.as_secs().to_string())?;
         self.set_setting("language", settings.language.key())?;
-        self.set_setting("close_action", settings.close_action.key())
+        self.set_setting("close_action", settings.close_action.key())?;
+        self.set_setting("theme", settings.theme.key())
     }
 
     /// The stored value of the setting `key`.
@@ -415,6 +421,7 @@ mod tests {
             restore_delay: Duration::from_secs(40),
             language: Language::Russian,
             close_action: CloseAction::Quit,
+            theme: ThemeChoice::Light,
         };
         store.save_settings(&changed).expect("saved");
         assert_eq!(store.settings().expect("settings"), changed);

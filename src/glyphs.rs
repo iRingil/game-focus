@@ -90,10 +90,11 @@ pub(crate) fn paint(painter: &egui::Painter, center: Pos2, glyph: Glyph, color: 
 
 /// A button showing `glyph` and `label` in `tone`.
 pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Response {
+    let palette: &theme::Palette = theme::palette(ui.ctx());
     let (fill, ink, rim): (Color32, Color32, Stroke) = match tone {
-        Tone::Normal => (theme::RAISED, theme::TEXT, Stroke::new(1.0, theme::LINE)),
-        Tone::Lime => (theme::LIME, theme::ON_ACCENT, Stroke::NONE),
-        Tone::Blue => (theme::BLUE_FILL, theme::ON_ACCENT, Stroke::NONE),
+        Tone::Normal => (palette.raised, palette.text, Stroke::new(1.0, palette.line)),
+        Tone::Lime => (palette.lime_fill, palette.on_lime, Stroke::NONE),
+        Tone::Blue => (palette.blue_fill, palette.on_blue, Stroke::NONE),
     };
     let font: egui::FontId = if tone == Tone::Normal { theme::body(14.5) } else { theme::strong(14.5) };
     let text: std::sync::Arc<egui::Galley> = ui.painter().layout_no_wrap(label.to_owned(), font, ink);
@@ -109,7 +110,7 @@ pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Resp
         let mut fill: Color32 = if response.is_pointer_button_down_on() {
             fill.gamma_multiply(0.85)
         } else if response.hovered() {
-            if tone == Tone::Normal { theme::HOVER } else { fill.lerp_to_gamma(Color32::WHITE, 0.18) }
+            if tone == Tone::Normal { theme::palette(ui.ctx()).hover } else { fill.lerp_to_gamma(Color32::WHITE, 0.18) }
         } else {
             fill
         };
@@ -128,7 +129,7 @@ pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Resp
             painter.rect_stroke(
                 rect.expand(2.0),
                 CornerRadius::same(theme::RADIUS + 2),
-                Stroke::new(1.5, theme::BLUE),
+                Stroke::new(1.5, theme::palette(ui.ctx()).blue),
                 StrokeKind::Outside,
             );
         }
@@ -139,7 +140,8 @@ pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Resp
 /// The info mark: an `i` in a circle; hovering it shows `text`.
 pub(crate) fn info(ui: &mut Ui, text: &str) -> Response {
     let (rect, response): (Rect, Response) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-    let color: Color32 = if response.hovered() { theme::TEXT } else { theme::MUTED };
+    let color: Color32 =
+        if response.hovered() { theme::palette(ui.ctx()).text } else { theme::palette(ui.ctx()).muted };
     paint(ui.painter(), rect.center(), Glyph::Info, color);
     response.on_hover_text(text)
 }
@@ -153,12 +155,13 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool) -> Response {
         response.mark_changed();
     }
     let position: f32 = ui.ctx().animate_bool_responsive(response.id, *on);
-    let track: Color32 = if *on { theme::LIME } else { theme::RAISED };
-    let rim: Stroke = if *on { Stroke::NONE } else { Stroke::new(1.0, theme::LINE) };
+    let palette: &theme::Palette = theme::palette(ui.ctx());
+    let track: Color32 = if *on { palette.lime_fill } else { palette.raised };
+    let rim: Stroke = if *on { Stroke::NONE } else { Stroke::new(1.0, palette.line) };
     let painter: &egui::Painter = ui.painter();
     painter.rect(rect, CornerRadius::same(11), track, rim, StrokeKind::Inside);
     let knob_x: f32 = egui::lerp((rect.left() + 11.0)..=(rect.right() - 11.0), position);
-    let knob: Color32 = if *on { theme::ON_ACCENT } else { theme::MUTED };
+    let knob: Color32 = if *on { palette.on_lime } else { palette.muted };
     painter.circle_filled(pos2(knob_x, rect.center().y), 7.5, knob);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
