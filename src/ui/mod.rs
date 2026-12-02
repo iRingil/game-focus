@@ -4,6 +4,11 @@
 //! The close button hides the window to the tray or quits, as set; the tray's Exit always quits. The window's thread
 //! also keeps the tray icon up to date, even while the window is hidden.
 
+pub(crate) mod art;
+pub(crate) mod glyphs;
+pub(crate) mod theme;
+pub(crate) mod tray;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,21 +21,20 @@ use eframe::egui::{
 };
 
 use crate::APP_NAME;
-use crate::apps::{App, AppId, AppKind, CaptureError, NewApp, display_name};
-use crate::art;
-use crate::autostart::{AutostartEntry, same_file};
+use crate::engine::apps::{App, AppId, AppKind, CaptureError, NewApp, display_name};
+use crate::engine::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS, Settings, Store};
+use crate::engine::watcher::Mode;
 use crate::engine::{Busy, Command, Engine, Status};
-use crate::glyphs::{self, Glyph, Tone};
 use crate::i18n::{Language, Text, fill};
-use crate::icons::exe_icon;
-use crate::menu_theme;
-use crate::process::ExeGroup;
-use crate::sign_in::SignInTask;
-use crate::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS, Settings, Store};
-use crate::taskbar::TaskbarTheme;
-use crate::theme::{self, ThemeChoice};
-use crate::tray::{Tray, TrayCommand, TrayLook};
-use crate::watcher::Mode;
+use crate::system::autostart::{AutostartEntry, same_file};
+use crate::system::icons::exe_icon;
+use crate::system::menu_theme;
+use crate::system::process::ExeGroup;
+use crate::system::sign_in::SignInTask;
+use crate::system::taskbar::TaskbarTheme;
+use crate::ui::glyphs::{Glyph, Tone};
+use crate::ui::theme::ThemeChoice;
+use crate::ui::tray::{Tray, TrayCommand, TrayLook};
 
 /// How often the window redraws while it counts down or works, even without input.
 const REFRESH: Duration = Duration::from_secs(1);

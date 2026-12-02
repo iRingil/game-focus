@@ -12,7 +12,7 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::core::{BSTR, Interface};
 
 use crate::APP_NAME;
-use crate::com::Com;
+use crate::system::com::Com;
 
 /// Command-line option: start with the window hidden to the tray (how the task starts GameFocus).
 pub(crate) const TRAY_OPTION: &str = "--tray";

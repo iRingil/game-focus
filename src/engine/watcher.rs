@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::apps::AppId;
+use crate::engine::apps::AppId;
 
 /// How GameFocus works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

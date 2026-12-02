@@ -2,20 +2,24 @@
 //!
 //! The window sends [`Command`]s and gets [`Status`] back; failures to close or start an app become toasts.
 
+pub(crate) mod apps;
+pub(crate) mod store;
+pub(crate) mod watcher;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::apps::{App, AppId, AppKind};
-use crate::autostart::{AutostartEntry, file_key};
-use crate::control::{self, CloseOutcome, Launch};
+use crate::engine::apps::{App, AppId, AppKind};
+use crate::engine::store::{ClosedApp, Store};
+use crate::engine::watcher::{Mode, Phase, Step, Watcher};
 use crate::i18n::{Language, Text, fill};
-use crate::notify::Notifier;
-use crate::process::{ExeGroup, LaunchInfo, MemoryUse, ProcessError};
-use crate::store::{ClosedApp, Store};
-use crate::watcher::{Mode, Phase, Step, Watcher};
+use crate::system::autostart::{AutostartEntry, file_key};
+use crate::system::control::{self, CloseOutcome, Launch};
+use crate::system::notify::Notifier;
+use crate::system::process::{ExeGroup, LaunchInfo, MemoryUse, ProcessError};
 
 /// How often the running processes are checked.
 const POLL: Duration = Duration::from_secs(5);
@@ -119,8 +123,8 @@ impl Engine {
         setup: EngineSetup,
         wake: impl Fn() + Send + 'static,
     ) -> Result<Self, EngineError> {
-        let store: Store =
-            Store::open(store_path).map_err(|error: crate::store::StoreError| EngineError(error.to_string()))?;
+        let store: Store = Store::open(store_path)
+            .map_err(|error: crate::engine::store::StoreError| EngineError(error.to_string()))?;
         let (commands, inbox): (Sender<Command>, Receiver<Command>) = mpsc::channel();
         let (outbox, statuses): (Sender<Status>, Receiver<Status>) = mpsc::channel();
         let thread: thread::JoinHandle<()> = thread::Builder::new()
@@ -338,7 +342,7 @@ impl Worker {
     fn closed(&self) -> Vec<ClosedApp> {
         self.store
             .closed()
-            .inspect_err(|error: &crate::store::StoreError| log::warn!("cannot read the closed apps: {error}"))
+            .inspect_err(|error: &crate::engine::store::StoreError| log::warn!("cannot read the closed apps: {error}"))
             .unwrap_or_default()
     }
 

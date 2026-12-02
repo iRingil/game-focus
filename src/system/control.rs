@@ -23,8 +23,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, Owned, PCWSTR, PWSTR};
 
-use crate::autostart::{AutostartEntry, split_command_line};
-use crate::process::{ExeGroup, LaunchInfo, ProcessError};
+use crate::system::autostart::{AutostartEntry, split_command_line};
+use crate::system::process::{ExeGroup, LaunchInfo, ProcessError};
 
 /// How often a closing app is checked for having exited.
 const EXIT_POLL: Duration = Duration::from_millis(200);
@@ -383,7 +383,7 @@ pub(crate) enum StartError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::autostart::Source;
+    use crate::system::autostart::Source;
 
     /// A launch read from a running process, with its directory and command line.
     fn running(exe: &str, line: &str) -> LaunchInfo {
@@ -450,7 +450,7 @@ mod tests {
         let groups: Vec<ExeGroup> = ExeGroup::running_in_own_session().expect("process list");
         let group: &ExeGroup = groups
             .iter()
-            .find(|group: &&ExeGroup| crate::autostart::same_file(&group.exe_path, &charmap))
+            .find(|group: &&ExeGroup| crate::system::autostart::same_file(&group.exe_path, &charmap))
             .expect("Character Map runs");
         let info: LaunchInfo = LaunchInfo::read(group.root_pid).expect("launch");
         println!("Character Map elevated: {:?}", info.elevated.map_err(|error: ProcessError| error.to_string()));
@@ -481,7 +481,7 @@ mod tests {
             if target.starts_with('\\') {
                 path.contains("\\windowsapps\\claude_") && path.ends_with(&target)
             } else {
-                crate::autostart::same_file(&group.exe_path, std::path::Path::new(&target))
+                crate::system::autostart::same_file(&group.exe_path, std::path::Path::new(&target))
             }
         };
         // `GAMEFOCUS_ONLY=<part of a path>` limits the run to the matching targets.

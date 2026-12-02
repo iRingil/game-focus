@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
-use crate::theme;
+use crate::ui::theme;
 
 /// Size of a glyph, in points.
 const GLYPH: f32 = 14.0;

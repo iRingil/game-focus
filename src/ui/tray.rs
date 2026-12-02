@@ -9,11 +9,11 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 
 use eframe::egui::Color32;
 
-use crate::art;
+use crate::engine::watcher::Mode;
 use crate::i18n::{Language, Text};
-use crate::taskbar::TaskbarTheme;
-use crate::theme;
-use crate::watcher::Mode;
+use crate::system::taskbar::TaskbarTheme;
+use crate::ui::art;
+use crate::ui::theme;
 
 /// Size of the tray icon image, in pixels (Windows scales it to the tray).
 const ICON_SIZE: u32 = 32;
@@ -223,7 +223,7 @@ fn forward(sender: &Sender<TrayCommand>, ctx: &egui::Context, command: TrayComma
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::apca::contrast;
+    use crate::ui::theme::apca::contrast;
 
     /// Backgrounds of Windows 11's taskbar (with and without its transparency effects) for each theme.
     fn taskbar_grounds(taskbar: TaskbarTheme) -> [Color32; 2] {
