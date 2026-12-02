@@ -3,5 +3,8 @@
 // No console window in release builds; debug builds keep it for log output.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod control;
+mod process;
+
 /// Entry point.
 fn main() {}
