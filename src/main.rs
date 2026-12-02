@@ -120,7 +120,7 @@ fn main() -> anyhow::Result<()> {
                     show_ctx.request_repaint();
                 });
             }
-            Ok(Box::new(GameFocusApp::new(AppParts { store, engine, tray, settings, apps, in_tray })))
+            Ok(Box::new(GameFocusApp::new(&ctx, AppParts { store, engine, tray, settings, apps, in_tray })))
         }),
     )
     // `eframe::Error` isn't `Send + Sync`, so it can't go into `anyhow` directly.
