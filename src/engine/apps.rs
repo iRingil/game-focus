@@ -85,37 +85,10 @@ impl NewApp {
         Ok(Self { kind, name: display_name(&group.exe_path), exe_path: group.exe_path.clone(), launch })
     }
 
-    /// An app taken from its exe file (not running). For an Unreal Engine game's stub exe, the game's own exe is
-    /// watched (the stub only starts it and exits, so the stub is never seen running) and the stub is what Play
-    /// starts (as the user would; it may pass the game its settings).
+    /// An app taken from its exe file (not running).
     pub(crate) fn from_file(kind: AppKind, exe: &Path, autostart: &[AutostartEntry]) -> Self {
-        let watched: PathBuf = unreal_game(exe).unwrap_or_else(|| exe.to_path_buf());
-        Self { kind, name: display_name(&watched), launch: Launch::of_file(exe, autostart), exe_path: watched }
+        Self { kind, name: display_name(exe), exe_path: exe.to_path_buf(), launch: Launch::of_file(exe, autostart) }
     }
-}
-
-/// The product name of an Unreal Engine game's stub exe (`<Game>.exe` in the game's root folder).
-const UNREAL_STUB: &str = "BootstrapPackagedGame";
-
-/// The game exe an Unreal Engine stub `exe` starts: the only `<folder>\Binaries\Win64\*-Win64-Shipping.exe` beside
-/// it; `None` when `exe` is not a stub or the game exe is not found once.
-fn unreal_game(exe: &Path) -> Option<PathBuf> {
-    let [product] = version_strings(exe, ["ProductName"]);
-    if product.as_deref() != Some(UNREAL_STUB) {
-        return None;
-    }
-    let mut found: Vec<PathBuf> = Vec::new();
-    for project in std::fs::read_dir(exe.parent()?).ok()?.flatten() {
-        let Ok(binaries) = std::fs::read_dir(project.path().join(r"Binaries\Win64")) else { continue };
-        found.extend(binaries.flatten().map(|file: std::fs::DirEntry| file.path()).filter(|path: &PathBuf| {
-            path.file_name().is_some_and(|name: &std::ffi::OsStr| {
-                name.to_string_lossy().to_lowercase().ends_with("-win64-shipping.exe")
-            })
-        }));
-    }
-    let [game] = <[PathBuf; 1]>::try_from(found).ok()?;
-    log::info!("{} is an Unreal Engine stub: the game is {}", exe.display(), game.display());
-    Some(game)
 }
 
 /// A failure to read how a running app was started.
@@ -136,9 +109,9 @@ const UNINSTALL_KEYS: [(&windows_registry::Key, &str); 3] = [
     (windows_registry::CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
 ];
 
-/// Version names that name no program: Unreal Engine's stub and default game names, the MFC template's text;
+/// Version names that name no program: Unreal Engine's launch stub and default game names, the MFC template's text;
 /// Windows' own exes are all "Microsoft Windows Operating System" (see [`is_placeholder`]).
-const PLACEHOLDER_NAMES: [&str; 4] = [UNREAL_STUB, "UnrealGame", "UE4Game", "TODO:"];
+const PLACEHOLDER_NAMES: [&str; 4] = ["BootstrapPackagedGame", "UnrealGame", "UE4Game", "TODO:"];
 
 /// The name of the exe `path` as users know it, cleaned of ®/™ marks, versions and bitness:
 /// 1. the shorter of its product name and file description ("Rainmeter", not "Rainmeter desktop customization
@@ -557,16 +530,6 @@ mod tests {
         assert_eq!(json_string(json, "DisplayName"), Some(String::from("Alan Wake 2 é")));
         assert_eq!(json_string(json, "InstallLocation"), Some(String::from(r"E:\Epic\AW2")));
         assert_eq!(json_string(json, "Missing"), None);
-    }
-
-    /// An Unreal Engine stub is replaced with the game exe it starts.
-    #[test]
-    #[ignore = "reads S.T.A.L.K.E.R. 2 on this PC"]
-    fn live_unreal_stub() {
-        assert_eq!(
-            unreal_game(Path::new(r"D:\Games\STALKER2\Stalker2.exe")),
-            Some(PathBuf::from(r"D:\Games\STALKER2\Stalker2\Binaries\Win64\Stalker2-Win64-Shipping.exe"))
-        );
     }
 
     /// The declared tables come first, then the same code pages in English, then the common ones, without repeats.
