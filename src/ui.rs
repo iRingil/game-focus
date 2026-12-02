@@ -4,6 +4,8 @@
 //! date, even while the window is hidden.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText, Ui};
@@ -21,6 +23,15 @@ use crate::watcher::Mode;
 
 /// How often the window redraws while it counts down or works, even without input.
 const REFRESH: Duration = Duration::from_secs(1);
+
+/// How long after its first frame was drawn a window started to the tray hides itself (eframe shows it right after).
+const HIDE_AFTER_FIRST_FRAME: Duration = Duration::from_millis(100);
+
+/// How often the hiding thread looks whether the first frame was drawn.
+const FIRST_FRAME_POLL: Duration = Duration::from_millis(20);
+
+/// How long the hiding thread waits for the first frame at most.
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Color of the "running" mark.
 const RUNNING_COLOR: Color32 = Color32::from_rgb(0x3F, 0xC2, 0x5A);
@@ -70,10 +81,10 @@ pub(crate) struct GameFocusApp {
     picker: Option<Picker>,
     /// The last problem to show, if any.
     problem: Option<String>,
-    /// Whether the window should hide itself at the first frame (started to the tray).
-    hide_at_start: bool,
     /// Whether the tray's Exit was chosen: closing the window then quits.
     quitting: bool,
+    /// Set once the first frame was drawn (a window started to the tray hides itself after it).
+    drawn: Arc<AtomicBool>,
 }
 
 /// What [`GameFocusApp::new`] needs.
@@ -93,13 +104,17 @@ pub(crate) struct AppParts {
 }
 
 impl GameFocusApp {
-    /// The app from its `parts`.
-    pub(crate) fn new(parts: AppParts) -> Self {
+    /// The app from its `parts`; started to the tray, the window hides itself right after it first shows.
+    pub(crate) fn new(ctx: &egui::Context, parts: AppParts) -> Self {
+        // Without a tray icon nothing could bring a hidden window back: it stays shown then.
+        let drawn: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+        if parts.in_tray && parts.tray.is_some() {
+            hide_after_first_frame(ctx, Arc::clone(&drawn));
+        }
         Self {
             store: parts.store,
             engine: parts.engine,
             // Without a tray icon nothing could bring a hidden window back: it starts shown then.
-            hide_at_start: parts.in_tray && parts.tray.is_some(),
             tray: parts.tray,
             settings: parts.settings,
             apps: parts.apps,
@@ -108,6 +123,7 @@ impl GameFocusApp {
             picker: None,
             problem: None,
             quitting: false,
+            drawn,
         }
     }
 
@@ -456,6 +472,26 @@ impl GameFocusApp {
     }
 }
 
+/// Hides the window once eframe has shown it: eframe makes it visible after painting the first frame, whatever it was
+/// told during that frame, and draws no further frame by itself; a command from another thread with a repaint gets
+/// through, as the tray's and a second start's do.
+fn hide_after_first_frame(ctx: &egui::Context, drawn: Arc<AtomicBool>) {
+    let ctx: egui::Context = ctx.clone();
+    let spawned: std::io::Result<std::thread::JoinHandle<()>> =
+        std::thread::Builder::new().name(String::from("hide-at-start")).spawn(move || {
+            let started: Instant = Instant::now();
+            while !drawn.load(Ordering::Acquire) && started.elapsed() < FIRST_FRAME_TIMEOUT {
+                std::thread::sleep(FIRST_FRAME_POLL);
+            }
+            std::thread::sleep(HIDE_AFTER_FIRST_FRAME);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            ctx.request_repaint();
+        });
+    if let Err(error) = spawned {
+        log::warn!("cannot hide the window at start: {error}");
+    }
+}
+
 /// Whether `path` lies in the folder `folder` (ignoring case).
 fn is_under(path: &Path, folder: Option<&Path>) -> bool {
     folder.is_some_and(|folder: &Path| {
@@ -483,16 +519,13 @@ impl eframe::App for GameFocusApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
-        // eframe shows the window after its first frame whatever the viewport says, so it is hidden from here.
-        if std::mem::take(&mut self.hide_at_start) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-        }
         if self.status.restore_at.is_some() || self.status.busy.is_some() {
             ctx.request_repaint_after(REFRESH);
         }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.drawn.store(true, Ordering::Release);
         egui::Panel::top("mode").show(ui, |ui: &mut Ui| self.mode_bar(ui));
         egui::Panel::bottom("settings").show(ui, |ui: &mut Ui| self.settings_panel(ui));
         egui::CentralPanel::default_margins().show(ui, |ui: &mut Ui| {
