@@ -498,8 +498,10 @@ impl eframe::App for GameFocusApp {
         egui::CentralPanel::default_margins().show(ui, |ui: &mut Ui| {
             ui.columns(2, |columns: &mut [Ui]| {
                 if let [left, right] = columns {
-                    self.list(left, AppKind::Background);
-                    self.list(right, AppKind::Game);
+                    // Left-aligned, not justified: columns stretch wrapped text to their width otherwise.
+                    let layout: egui::Layout = egui::Layout::top_down(egui::Align::Min);
+                    left.with_layout(layout, |ui: &mut Ui| self.list(ui, AppKind::Background));
+                    right.with_layout(layout, |ui: &mut Ui| self.list(ui, AppKind::Game));
                 }
             });
         });
