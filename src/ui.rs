@@ -23,6 +23,7 @@ use crate::engine::{Busy, Command, Engine, Status};
 use crate::glyphs::{self, Glyph, Tone};
 use crate::i18n::{Language, Text, fill};
 use crate::icons::exe_icon;
+use crate::menu_theme;
 use crate::process::ExeGroup;
 use crate::sign_in::SignInTask;
 use crate::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS, Settings, Store};
@@ -178,6 +179,8 @@ pub(crate) struct GameFocusApp {
     visibility: Visibility,
     /// Whether the worker was last told to measure memory.
     measuring: bool,
+    /// Whether the native menus (the tray's) were last made dark; `None` before the first frame.
+    menus_dark: Option<bool>,
     /// Changes of the taskbar's theme, sent by its watching thread.
     taskbar_changes: Receiver<TaskbarTheme>,
 }
@@ -268,6 +271,7 @@ impl GameFocusApp {
             renaming: None,
             visibility: parts.visibility,
             measuring: true,
+            menus_dark: None,
             taskbar_changes,
         }
     }
@@ -1226,6 +1230,12 @@ impl eframe::App for GameFocusApp {
             self.visibility.hide();
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+        // The tray's menu takes the window's theme (dark or light, as set or as Windows' app theme).
+        let dark: bool = ctx.theme() == egui::Theme::Dark;
+        if self.menus_dark != Some(dark) {
+            self.menus_dark = Some(dark);
+            menu_theme::set_dark(dark);
         }
         // Memory is measured only while someone can see it: the window shown and not minimized.
         let minimized: bool = ctx.input(|input: &egui::InputState| input.viewport().minimized.unwrap_or(false));
