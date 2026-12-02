@@ -422,7 +422,7 @@ fn remote_unicode_string(bytes: [u8; UNICODE_STRING_SIZE]) -> (usize, usize) {
 }
 
 /// The processes of one exe, as one app: a browser's or Electron app's many processes are one row.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExeGroup {
     /// Full path of the exe.
     pub(crate) exe_path: PathBuf,

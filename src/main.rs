@@ -6,7 +6,9 @@
 mod apps;
 mod autostart;
 mod control;
+mod engine;
 mod i18n;
+mod notify;
 mod process;
 mod store;
 mod watcher;
