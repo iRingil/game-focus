@@ -2,19 +2,25 @@
 //!
 //! Closing asks every top-level window of the app to close (WM_CLOSE) and terminates what is still running after a
 //! grace period; starting uses the app's autostart switches, or the launch read from the running process.
-#![allow(dead_code, reason = "prototype: used by the live test until the app is built")]
+#![allow(dead_code, reason = "wired into the app in a later step")]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_TIMEOUT, WPARAM};
+use windows::Win32::Security::{
+    DuplicateTokenEx, SecurityImpersonation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY,
+    TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary,
+};
 use windows::Win32::System::Threading::{
-    CreateProcessW, OpenProcess, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CREATE_PROCESS_LOGON_FLAGS, CreateProcessW, CreateProcessWithTokenW, OpenProcess, OpenProcessToken,
+    PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, WM_CLOSE,
+    EnumWindows, GW_OWNER, GetShellWindow, GetWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    PostMessageW, WM_CLOSE,
 };
 use windows::core::{BOOL, HSTRING, Owned, PCWSTR, PWSTR};
 
@@ -157,6 +163,21 @@ pub(crate) fn close(group: &ExeGroup, grace: Duration) -> Result<CloseOutcome, P
     Ok(if terminated == 0 { CloseOutcome::Closed } else { CloseOutcome::Terminated { count: terminated } })
 }
 
+/// Closes all `groups` at once (one thread each), so the whole closing takes one grace period, not one per app.
+/// The results come in the order of `groups`.
+pub(crate) fn close_all(groups: &[ExeGroup], grace: Duration) -> Vec<Result<CloseOutcome, ProcessError>> {
+    thread::scope(|scope: &thread::Scope<'_, '_>| {
+        let closing: Vec<thread::ScopedJoinHandle<'_, Result<CloseOutcome, ProcessError>>> =
+            groups.iter().map(|group: &ExeGroup| scope.spawn(move || close(group, grace))).collect();
+        closing
+            .into_iter()
+            .map(|handle: thread::ScopedJoinHandle<'_, Result<CloseOutcome, ProcessError>>| {
+                handle.join().unwrap_or(Err(ProcessError::BadData("the closing thread panicked")))
+            })
+            .collect()
+    })
+}
+
 /// Where the arguments of a launch come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LaunchOrigin {
@@ -179,6 +200,8 @@ pub(crate) struct Launch {
     pub(crate) directory: Option<PathBuf>,
     /// Where the arguments come from.
     pub(crate) origin: LaunchOrigin,
+    /// Whether it ran with administrator rights, and so is started with them again.
+    pub(crate) elevated: bool,
 }
 
 impl Launch {
@@ -190,6 +213,8 @@ impl Launch {
     ///
     /// Fails when the exe path of a non-MSIX app was not read.
     pub(crate) fn choose(info: &LaunchInfo, autostart: &[AutostartEntry]) -> Result<Self, StartError> {
+        // Rights that cannot be read are not given: never elevate what may have run without them.
+        let elevated: bool = info.elevated.as_ref().is_ok_and(|elevated: &bool| *elevated);
         if let Ok(Some(app_id)) = &info.app_user_model_id {
             let windows: PathBuf =
                 std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
@@ -198,6 +223,7 @@ impl Launch {
                 arguments: format!(r"shell:AppsFolder\{app_id}"),
                 directory: None,
                 origin: LaunchOrigin::Package,
+                elevated: false,
             });
         }
         let exe: &PathBuf = info.exe_path.as_ref().map_err(|_| StartError::NoExePath)?;
@@ -208,6 +234,7 @@ impl Launch {
                 arguments: entry.arguments.clone(),
                 directory: entry.directory.clone().or(running_directory),
                 origin: LaunchOrigin::Autostart,
+                elevated,
             });
         }
         let arguments: &str = info.command_line.as_deref().map_or("", |line: &str| split_command_line(line).1);
@@ -216,14 +243,31 @@ impl Launch {
             arguments: arguments.to_owned(),
             directory: running_directory,
             origin: LaunchOrigin::Running,
+            elevated,
         })
     }
 
-    /// Starts the app. Nothing of GameFocus is inherited: no handles, no console.
+    /// The launch of an exe that is not running (a game chosen by its file): its autostart arguments if it has an
+    /// entry, else none; its own folder as the directory; without administrator rights.
+    pub(crate) fn of_file(exe: &Path, autostart: &[AutostartEntry]) -> Self {
+        let entry: Option<&AutostartEntry> = AutostartEntry::find_for(autostart, exe);
+        Self {
+            program: exe.to_path_buf(),
+            arguments: entry.map(|entry: &AutostartEntry| entry.arguments.clone()).unwrap_or_default(),
+            directory: entry
+                .and_then(|entry: &AutostartEntry| entry.directory.clone())
+                .or_else(|| exe.parent().map(Path::to_path_buf)),
+            origin: if entry.is_some() { LaunchOrigin::Autostart } else { LaunchOrigin::Running },
+            elevated: false,
+        }
+    }
+
+    /// Starts the app: with administrator rights (GameFocus's own) when it ran with them, else with the rights of the
+    /// signed-in user's desktop (Explorer's). Nothing of GameFocus is inherited: no handles, no console.
     ///
     /// # Errors
     ///
-    /// Fails when Windows refuses to start the process.
+    /// Fails when Windows refuses to start the process, or the desktop's rights cannot be had.
     pub(crate) fn start(&self) -> Result<(), StartError> {
         let program: HSTRING = HSTRING::from(self.program.as_os_str());
         let mut line: Vec<u16> = format!("\"{}\" {}", self.program.display(), self.arguments)
@@ -238,28 +282,89 @@ impl Launch {
                 .map_err(|_| StartError::Spawn(windows::core::Error::empty()))?,
             ..Default::default()
         };
+        let directory: PCWSTR =
+            directory.as_ref().map_or(PCWSTR::null(), |directory: &HSTRING| PCWSTR(directory.as_ptr()));
         let mut started: PROCESS_INFORMATION = PROCESS_INFORMATION::default();
-        // SAFETY: `line` is a writable NUL-terminated buffer, as CreateProcessW needs; the strings outlive the call;
-        // `startup` and `started` are valid. Handles are not inherited.
-        unsafe {
-            CreateProcessW(
-                &program,
-                Some(PWSTR(line.as_mut_ptr())),
-                None,
-                None,
-                false,
-                PROCESS_CREATION_FLAGS(0),
-                None,
-                directory.as_ref().map_or(PCWSTR::null(), |directory: &HSTRING| PCWSTR(directory.as_ptr())),
-                &raw const startup,
-                &raw mut started,
-            )
+        if self.elevated {
+            // SAFETY: `line` is a writable NUL-terminated buffer, as CreateProcessW needs; the strings outlive the
+            // call; `startup` and `started` are valid. Handles are not inherited.
+            unsafe {
+                CreateProcessW(
+                    &program,
+                    Some(PWSTR(line.as_mut_ptr())),
+                    None,
+                    None,
+                    false,
+                    PROCESS_CREATION_FLAGS(0),
+                    None,
+                    directory,
+                    &raw const startup,
+                    &raw mut started,
+                )
+            }
+            .map_err(StartError::Spawn)?;
+        } else {
+            let token: Owned<HANDLE> = desktop_token()?;
+            // SAFETY: as above; `token` is a primary token owned for the call. CreateProcessWithTokenW never
+            // inherits handles.
+            unsafe {
+                CreateProcessWithTokenW(
+                    *token,
+                    CREATE_PROCESS_LOGON_FLAGS(0),
+                    &program,
+                    Some(PWSTR(line.as_mut_ptr())),
+                    PROCESS_CREATION_FLAGS(0),
+                    None,
+                    directory,
+                    &raw const startup,
+                    &raw mut started,
+                )
+            }
+            .map_err(StartError::Spawn)?;
         }
-        .map_err(StartError::Spawn)?;
         // SAFETY: the handles were just returned to us and are owned only here; dropping closes them.
         drop(unsafe { (Owned::new(started.hProcess), Owned::new(started.hThread)) });
         Ok(())
     }
+}
+
+/// A primary token with the rights of the signed-in user's desktop: a copy of the shell's (Explorer's) token.
+///
+/// # Errors
+///
+/// Fails when there is no shell window or its token cannot be copied.
+fn desktop_token() -> Result<Owned<HANDLE>, StartError> {
+    // SAFETY: plain query; a null window means no shell runs.
+    let shell: HWND = unsafe { GetShellWindow() };
+    if shell.is_invalid() {
+        return Err(StartError::NoDesktop);
+    }
+    let mut pid: u32 = 0;
+    // SAFETY: `shell` is a window handle; `pid` is a valid out pointer.
+    unsafe { GetWindowThreadProcessId(shell, Some(&raw mut pid)) };
+    // SAFETY: plain call; the handle is owned right away.
+    let process: Owned<HANDLE> =
+        unsafe { Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(StartError::Spawn)?) };
+    let mut token: HANDLE = HANDLE::default();
+    // SAFETY: `process` is an open process handle; `token` is a valid out pointer, owned right after.
+    unsafe { OpenProcessToken(*process, TOKEN_DUPLICATE, &raw mut token) }.map_err(StartError::Spawn)?;
+    // SAFETY: the token was just opened and is owned only here.
+    let token: Owned<HANDLE> = unsafe { Owned::new(token) };
+    let mut primary: HANDLE = HANDLE::default();
+    // SAFETY: `token` is open with TOKEN_DUPLICATE; `primary` is a valid out pointer, owned right after.
+    unsafe {
+        DuplicateTokenEx(
+            *token,
+            TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID,
+            None,
+            SecurityImpersonation,
+            TokenPrimary,
+            &raw mut primary,
+        )
+    }
+    .map_err(StartError::Spawn)?;
+    // SAFETY: the token was just made and is owned only here.
+    Ok(unsafe { Owned::new(primary) })
 }
 
 /// A failure to start an app.
@@ -268,8 +373,11 @@ pub(crate) enum StartError {
     /// The exe path of the app was never read.
     #[error("the exe path of the app is unknown")]
     NoExePath,
+    /// No desktop (Explorer) runs, whose rights an app without administrator rights is started with.
+    #[error("no desktop to start the app with ordinary rights")]
+    NoDesktop,
     /// Windows refused to start the process.
-    #[error("the app could not be started: {0}")]
+    #[error("{0}")]
     Spawn(#[source] windows::core::Error),
 }
 
@@ -328,6 +436,26 @@ mod tests {
         assert!(launch.program.ends_with("explorer.exe"));
         assert_eq!(launch.arguments, r"shell:AppsFolder\Claude_abc!Claude");
         assert_eq!(launch.origin, LaunchOrigin::Package);
+    }
+
+    /// Starts Character Map with the desktop's rights (Explorer's token) and closes it again; run by hand:
+    /// `cargo test live_start_with_desktop_rights -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "starts and closes Character Map"]
+    fn live_start_with_desktop_rights() {
+        let charmap: PathBuf = PathBuf::from(r"C:\Windows\System32\charmap.exe");
+        let mut launch: Launch = Launch::of_file(&charmap, &[]);
+        launch.elevated = false;
+        launch.start().expect("started with the desktop's rights");
+        thread::sleep(Duration::from_secs(2));
+        let groups: Vec<ExeGroup> = ExeGroup::running_in_own_session().expect("process list");
+        let group: &ExeGroup = groups
+            .iter()
+            .find(|group: &&ExeGroup| crate::autostart::same_file(&group.exe_path, &charmap))
+            .expect("Character Map runs");
+        let info: LaunchInfo = LaunchInfo::read(group.root_pid).expect("launch");
+        println!("Character Map elevated: {:?}", info.elevated.map_err(|error: ProcessError| error.to_string()));
+        println!("closed: {:?}", close(group, Duration::from_secs(3)));
     }
 
     /// Closes and restarts the user's background apps one by one and reports what happened; run by hand:
