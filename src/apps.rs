@@ -1,5 +1,4 @@
 //! The apps GameFocus knows: background apps it closes and games it watches.
-#![allow(dead_code, reason = "wired into the app in a later step")]
 
 use std::path::{Path, PathBuf};
 

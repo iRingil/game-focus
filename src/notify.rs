@@ -1,6 +1,5 @@
 //! Windows notifications (toasts). An unpackaged app registers its AppUserModelID under the current user's
 //! `Software\Classes\AppUserModelId`, or Windows shows its toasts under another program's name.
-#![allow(dead_code, reason = "wired into the app in a later step")]
 
 use std::thread;
 

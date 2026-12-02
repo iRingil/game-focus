@@ -1,20 +1,128 @@
-//! GameFocus: closes chosen background programs before a game and starts them again after it.
+//! GameFocus: while a game runs, closes chosen background apps to free memory, and starts them again after it.
+//!
+//! Usage: `GameFocus [--tray]`; with `--tray` (as the sign-in task starts it) the window starts hidden to the tray.
 
 // No console window in release builds; debug builds keep it for log output.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod apps;
+mod art;
 mod autostart;
+mod com;
 mod control;
 mod engine;
 mod i18n;
 mod notify;
 mod process;
+mod sign_in;
+mod single_instance;
 mod store;
+mod tray;
+mod ui;
 mod watcher;
+
+use std::path::PathBuf;
+
+use anyhow::anyhow;
+use eframe::egui;
+
+use crate::engine::{Engine, EngineSetup};
+use crate::single_instance::{Claim, FirstInstance};
+use crate::store::{Settings, Store};
+use crate::ui::{AppParts, GameFocusApp};
 
 /// The product name: what users and Windows see (window, tray, notifications, data folder, autostart task).
 pub(crate) const APP_NAME: &str = "GameFocus";
 
-/// Entry point.
-fn main() {}
+/// Inner size of the window, logical points.
+const WINDOW_SIZE: [f32; 2] = [820.0, 560.0];
+
+/// Smallest inner size of the window, logical points.
+const MIN_WINDOW_SIZE: [f32; 2] = [640.0, 420.0];
+
+/// Size of the window icon, in pixels.
+const WINDOW_ICON_SIZE: u32 = 64;
+
+/// Has the DLLs loaded later come from System32 only, not from the exe's folder: GameFocus runs as administrator. The
+/// DLLs the exe imports get the same rule from the linker (`build.rs`).
+fn load_dlls_from_system32() {
+    // SAFETY: no preconditions; it only changes where this process looks for DLLs.
+    if let Err(error) = unsafe {
+        windows::Win32::System::LibraryLoader::SetDefaultDllDirectories(
+            windows::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    } {
+        log::warn!("cannot restrict where DLLs are loaded from: {error}");
+    }
+}
+
+/// Program entry point.
+fn main() -> anyhow::Result<()> {
+    env_logger::init();
+    load_dlls_from_system32();
+    let in_tray: bool = std::env::args().skip(1).any(|arg: String| arg == sign_in::TRAY_OPTION);
+    // 1. One GameFocus per session: a second start shows the running window instead.
+    let first: Option<FirstInstance> = match Claim::take() {
+        Ok(Claim::First(first)) => Some(first),
+        Ok(Claim::Other) => return Ok(()),
+        Err(error) => {
+            log::warn!("cannot check for another GameFocus: {error}");
+            None
+        }
+    };
+    // 2. Settings and lists.
+    let store_path: PathBuf = Store::default_path()?;
+    let store: Store = Store::open(&store_path)?;
+    let settings: Settings = store.settings()?;
+    let apps: Vec<apps::App> = store.apps()?;
+    // 3. The window.
+    let icon: egui::IconData = egui::IconData {
+        rgba: art::reticle(WINDOW_ICON_SIZE, art::BLUE),
+        width: WINDOW_ICON_SIZE,
+        height: WINDOW_ICON_SIZE,
+    };
+    let options: eframe::NativeOptions = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(APP_NAME)
+            .with_inner_size(WINDOW_SIZE)
+            .with_min_inner_size(MIN_WINDOW_SIZE)
+            .with_icon(icon),
+        ..Default::default()
+    };
+    eframe::run_native(
+        APP_NAME,
+        options,
+        Box::new(move |creation: &eframe::CreationContext<'_>| {
+            let ctx: egui::Context = creation.egui_ctx.clone();
+            // 4. The worker, waking the window with each status.
+            let wake_ctx: egui::Context = ctx.clone();
+            let setup: EngineSetup = EngineSetup {
+                apps: apps.clone(),
+                mode: settings.mode,
+                restore_delay: settings.restore_delay,
+                language: settings.language,
+            };
+            let engine: Engine = Engine::start(&store_path, setup, move || wake_ctx.request_repaint())?;
+            // 5. The tray icon, made here on the event loop's thread as it needs. Without it the app still works.
+            let tray: Option<tray::Tray> = tray::Tray::new(&ctx, settings.language, settings.mode)
+                .inspect_err(|error: &tray::TrayError| log::warn!("{error}"))
+                .ok();
+            if let Some(tray) = &tray {
+                tray.set_mode(settings.mode);
+            }
+            // 6. Another start shows this window.
+            if let Some(first) = first {
+                let show_ctx: egui::Context = ctx.clone();
+                first.watch(move || {
+                    show_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    show_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    show_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    show_ctx.request_repaint();
+                });
+            }
+            Ok(Box::new(GameFocusApp::new(AppParts { store, engine, tray, settings, apps, in_tray })))
+        }),
+    )
+    // `eframe::Error` isn't `Send + Sync`, so it can't go into `anyhow` directly.
+    .map_err(|error: eframe::Error| anyhow!("{error}"))
+}

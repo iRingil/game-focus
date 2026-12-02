@@ -2,7 +2,6 @@
 //!
 //! An app's autostart entry holds the switches that make it start quietly (to the tray), so it is the preferred way
 //! to start that app again.
-#![allow(dead_code, reason = "prototype: used by the live test until the app is built")]
 
 use std::fs::File;
 use std::os::windows::io::AsRawHandle;
@@ -10,10 +9,7 @@ use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{HANDLE, VARIANT_FALSE};
 use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile,
-    STGM_READ,
-};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ};
 use windows::Win32::System::TaskScheduler::{
     IExecAction, ITaskFolder, ITaskService, TASK_ACTION_EXEC, TASK_ACTION_TYPE, TASK_ENUM_HIDDEN, TASK_TRIGGER_LOGON,
     TASK_TRIGGER_TYPE2, TaskScheduler,
@@ -21,6 +17,8 @@ use windows::Win32::System::TaskScheduler::{
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::core::{BSTR, HSTRING, Interface};
+
+use crate::com::Com;
 
 /// The `Run` keys read, under the current user and the machine (64- and 32-bit views).
 const RUN_KEYS: [(&windows_registry::Key, &str); 3] = [
@@ -63,13 +61,12 @@ impl AutostartEntry {
     /// Reads every autostart entry; a source that cannot be read is logged and skipped.
     pub(crate) fn list_all() -> Vec<Self> {
         let mut entries: Vec<Self> = Self::from_run_keys();
-        let com: Option<ComGuard> = ComGuard::new();
-        if com.is_some() {
-            entries.extend(Self::from_startup_folders());
-            match Self::from_tasks() {
-                Ok(tasks) => entries.extend(tasks),
-                Err(error) => log::warn!("Task Scheduler not read: {error}"),
-            }
+        // On the window's thread COM is already initialized (another mode); that one serves as well.
+        let _com: Com = Com::init();
+        entries.extend(Self::from_startup_folders());
+        match Self::from_tasks() {
+            Ok(tasks) => entries.extend(tasks),
+            Err(error) => log::warn!("Task Scheduler not read: {error}"),
         }
         entries
     }
@@ -132,7 +129,7 @@ impl AutostartEntry {
     ///
     /// Fails when Task Scheduler cannot be reached.
     fn from_tasks() -> windows::core::Result<Vec<Self>> {
-        // SAFETY: COM is initialized on this thread (`ComGuard`); the interface is released on drop.
+        // SAFETY: COM is initialized on this thread (`Com`); the interface is released on drop.
         let service: ITaskService = unsafe { CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)? };
         let empty: VARIANT = VARIANT::default();
         // SAFETY: plain COM calls with valid arguments.
@@ -241,24 +238,6 @@ fn read_shortcut(file: &Path) -> windows::core::Result<(PathBuf, String, Option<
             text_until_nul(&arguments).trim().to_owned(),
             (!directory.is_empty()).then(|| PathBuf::from(directory)),
         ))
-    }
-}
-
-/// COM initialized on this thread for as long as the guard lives.
-struct ComGuard;
-
-impl ComGuard {
-    /// Initializes COM on this thread; `None` when it fails.
-    fn new() -> Option<Self> {
-        // SAFETY: plain call; balanced by `CoUninitialize` in `drop` only when it succeeded.
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok().then_some(Self)
-    }
-}
-
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        // SAFETY: balances the successful `CoInitializeEx` of `new` on this thread.
-        unsafe { CoUninitialize() };
     }
 }
 
