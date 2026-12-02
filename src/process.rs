@@ -21,7 +21,9 @@ use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
     OpenProcess, OpenProcessToken, PEB, PROCESS_ACCESS_RIGHTS, PROCESS_BASIC_INFORMATION, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW,
@@ -248,6 +250,23 @@ impl OpenedProcess {
         Ok(PathBuf::from(OsString::from_wide(&units)))
     }
 
+    /// The memory the process holds for itself (private bytes), in bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when Windows refuses the query.
+    fn private_bytes(&self) -> Result<u64, ProcessError> {
+        let mut counters: PROCESS_MEMORY_COUNTERS_EX = PROCESS_MEMORY_COUNTERS_EX {
+            cb: u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS_EX>())
+                .map_err(|_| ProcessError::BadData("counters size"))?,
+            ..Default::default()
+        };
+        // SAFETY: `counters` is a PROCESS_MEMORY_COUNTERS_EX of `cb` bytes, which the call may fill in full.
+        unsafe { GetProcessMemoryInfo(*self.handle, (&raw mut counters).cast(), counters.cb) }
+            .map_err(ProcessError::win32("GetProcessMemoryInfo"))?;
+        Ok(u64::try_from(counters.PrivateUsage).unwrap_or(u64::MAX))
+    }
+
     /// Whether the process's token is elevated (runs with administrator rights).
     ///
     /// # Errors
@@ -470,6 +489,42 @@ impl ExeGroup {
             }
         }
         Ok(Self::group(&processes))
+    }
+
+    /// The memory the app's processes hold for themselves (private bytes, what closing it frees), in bytes; processes
+    /// that cannot be read count as nothing.
+    pub(crate) fn private_bytes(&self) -> u64 {
+        self.pids
+            .iter()
+            .filter_map(|&pid: &u32| OpenedProcess::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok())
+            .filter_map(|process: OpenedProcess| process.private_bytes().ok())
+            .fold(0, u64::saturating_add)
+    }
+}
+
+/// How much of the computer's RAM is in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct MemoryUse {
+    /// Physical memory in all, in bytes.
+    pub(crate) total: u64,
+    /// Physical memory in use, in bytes.
+    pub(crate) used: u64,
+}
+
+impl MemoryUse {
+    /// The memory use now.
+    ///
+    /// # Errors
+    ///
+    /// Fails when Windows cannot tell.
+    pub(crate) fn now() -> Result<Self, ProcessError> {
+        let mut status: MEMORYSTATUSEX = MEMORYSTATUSEX {
+            dwLength: u32::try_from(size_of::<MEMORYSTATUSEX>()).map_err(|_| ProcessError::BadData("status size"))?,
+            ..Default::default()
+        };
+        // SAFETY: `status` is a valid MEMORYSTATUSEX with its length set.
+        unsafe { GlobalMemoryStatusEx(&raw mut status) }.map_err(ProcessError::win32("GlobalMemoryStatusEx"))?;
+        Ok(Self { total: status.ullTotalPhys, used: status.ullTotalPhys.saturating_sub(status.ullAvailPhys) })
     }
 }
 
