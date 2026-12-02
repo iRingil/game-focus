@@ -158,7 +158,7 @@ const STRONG: &str = "strong";
 const DISPLAY_WEIGHT: f32 = 600.0;
 
 /// How far Bahnschrift's glyphs move down, as a fraction of the font size, to sit on Segoe UI's line.
-const DISPLAY_Y_OFFSET: f32 = 0.11;
+const DISPLAY_Y_OFFSET: f32 = 0.22;
 
 /// Corner radius of rows and buttons, in points.
 pub(crate) const RADIUS: u8 = 7;

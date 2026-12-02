@@ -33,7 +33,7 @@ use eframe::egui;
 use crate::engine::{Engine, EngineSetup};
 use crate::single_instance::{Claim, FirstInstance};
 use crate::store::{Settings, Store};
-use crate::ui::{AppParts, GameFocusApp};
+use crate::ui::{AppParts, GameFocusApp, Visibility};
 
 /// The product name: what users and Windows see (window, tray, notifications, data folder, autostart task).
 pub(crate) const APP_NAME: &str = "GameFocus";
@@ -115,16 +115,19 @@ fn main() -> anyhow::Result<()> {
                 tray.set_mode(settings.mode);
             }
             // 6. Another start shows this window.
+            let visibility: Visibility = Visibility::new(!in_tray);
             if let Some(first) = first {
                 let show_ctx: egui::Context = ctx.clone();
+                let shown: Visibility = visibility.clone();
                 first.watch(move || {
+                    shown.show();
                     show_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     show_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     show_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                     show_ctx.request_repaint();
                 });
             }
-            Ok(Box::new(GameFocusApp::new(&ctx, AppParts { store, engine, tray, settings, apps, in_tray })))
+            Ok(Box::new(GameFocusApp::new(&ctx, AppParts { store, engine, tray, settings, apps, in_tray, visibility })))
         }),
     )
     // `eframe::Error` isn't `Send + Sync`, so it can't go into `anyhow` directly.
