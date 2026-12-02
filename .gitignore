@@ -1,0 +1,11 @@
+# Cargo build output
+/target/
+# rustfmt backups
+**/*.rs.bk
+# MSVC debug information
+*.pdb
+# JetBrains (RustRover) project files and run configurations
+.idea
+.run
+# Claude Code: project instructions and local settings
+/.claude
