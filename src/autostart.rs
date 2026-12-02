@@ -323,14 +323,14 @@ pub(crate) fn same_file(left: &Path, right: &Path) -> bool {
     if left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase() {
         return true;
     }
-    match (file_id(left), file_id(right)) {
+    match (file_key(left), file_key(right)) {
         (Some(left), Some(right)) => left == right,
         _ => false,
     }
 }
 
 /// The volume serial number and file index of `path`: equal for all names of one file.
-fn file_id(path: &Path) -> Option<(u32, u32, u32)> {
+pub(crate) fn file_key(path: &Path) -> Option<(u32, u32, u32)> {
     let file: File = File::open(path).ok()?;
     let mut information: BY_HANDLE_FILE_INFORMATION = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the handle belongs to `file`, alive for the call; `information` is a valid out pointer.

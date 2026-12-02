@@ -15,6 +15,8 @@ path = "src/main.rs"
 log = "0.4.35"
 # The settings database (SQLite built in, no DLL to ship).
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# Windows notifications (toasts) naming apps that could not be closed or started.
+tauri-winrt-notification = "0.8.1"
 # Error types of the modules.
 thiserror = "2.0.21"
 # Win32 calls: the process list, reading how a process was launched, closing and starting processes.

@@ -88,6 +88,14 @@ impl Watcher {
         self.restore_delay = restore_delay;
     }
 
+    /// When the apps are started again, while restoring.
+    pub(crate) fn restore_at(&self) -> Option<Instant> {
+        match self.phase {
+            Phase::Restoring { since } => since.checked_add(self.restore_delay),
+            Phase::Idle | Phase::Playing { .. } => None,
+        }
+    }
+
     /// Time left until the apps are started again, while restoring.
     pub(crate) fn restore_in(&self, now: Instant) -> Option<Duration> {
         match self.phase {
