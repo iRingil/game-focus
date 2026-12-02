@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+# The exe carries the product name; the crate keeps the project name.
+[[bin]]
+name = "GameFocus"
+path = "src/main.rs"
+
 # Why each direct dependency is here. Check them with `cargo audit` (RustSec).
 [dependencies]
 
