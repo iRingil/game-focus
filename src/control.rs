@@ -354,11 +354,13 @@ mod tests {
             if target.starts_with('\\') {
                 path.contains("\\windowsapps\\claude_") && path.ends_with(&target)
             } else {
-                path == target
+                crate::autostart::same_file(&group.exe_path, std::path::Path::new(&target))
             }
         };
+        // `GAMEFOCUS_ONLY=<part of a path>` limits the run to the matching targets.
+        let only: String = std::env::var("GAMEFOCUS_ONLY").unwrap_or_default().to_lowercase();
         let autostart: Vec<AutostartEntry> = AutostartEntry::list_all();
-        for target in targets {
+        for target in targets.into_iter().filter(|target: &&str| target.to_lowercase().contains(&only)) {
             println!("== {target}");
             let groups: Vec<ExeGroup> = ExeGroup::running_in_own_session().expect("process list");
             let Some(group) = groups.iter().find(|group: &&ExeGroup| matches(group, target)) else {
