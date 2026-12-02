@@ -79,7 +79,7 @@ fn main() -> anyhow::Result<()> {
     let apps: Vec<apps::App> = store.apps()?;
     // 3. The window.
     let icon: egui::IconData = egui::IconData {
-        rgba: art::reticle(WINDOW_ICON_SIZE, art::BLUE),
+        rgba: art::emblem(WINDOW_ICON_SIZE, art::BRAND),
         width: WINDOW_ICON_SIZE,
         height: WINDOW_ICON_SIZE,
     };
