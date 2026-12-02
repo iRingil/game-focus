@@ -196,7 +196,7 @@ impl Tray {
 
 /// The tray image for `look`.
 fn image(look: TrayLook) -> Result<Icon, tray_icon::BadIcon> {
-    Icon::from_rgba(art::reticle(ICON_SIZE, look.color()), ICON_SIZE, ICON_SIZE)
+    Icon::from_rgba(art::emblem(ICON_SIZE, art::Palette::single(look.color())), ICON_SIZE, ICON_SIZE)
 }
 
 /// Queues `command` and wakes the window so it gets handled at once.
