@@ -155,6 +155,8 @@ pub(crate) enum Text {
     PickerHint,
     /// Tooltip of the remove button.
     RemoveHint,
+    /// Tooltip of the rename button.
+    RenameHint,
     /// What starting with Windows does.
     StartWithWindowsHint,
     /// Button: dismiss a problem.
@@ -251,6 +253,9 @@ impl Text {
                 "Нажмите на программу, чтобы добавить её. Программы самой Windows не показаны.",
             ),
             Self::RemoveHint => ("Remove from the list", "Убрать из списка"),
+            Self::RenameHint => {
+                ("Rename (Enter saves, Esc cancels)", "Переименовать (Enter — сохранить, Esc — отменить)")
+            }
             Self::StartWithWindowsHint => (
                 "Starts hidden in the tray, with administrator rights, without asking.",
                 "Запускается скрытой в трее, с правами администратора, без запроса.",
