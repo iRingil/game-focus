@@ -40,6 +40,8 @@ pub(crate) enum Command {
     StartAll,
     /// Start a game.
     Play(AppId),
+    /// Measure the memory (the window is shown) or not (it is hidden: nobody sees the figures).
+    Measure(bool),
     /// Check the processes now (the window was opened).
     Refresh,
     /// End the worker.
@@ -178,6 +180,8 @@ struct Worker {
     wake: Box<dyn Fn() + Send>,
     /// The last status reported.
     reported: Option<Status>,
+    /// Whether memory is measured: only while the window is shown.
+    measure: bool,
     /// The memory each closed app held when GameFocus closed it, in bytes (not known after a restart of GameFocus).
     freed: HashMap<AppId, u64>,
 }
@@ -200,6 +204,7 @@ impl Worker {
             outbox,
             wake,
             reported: None,
+            measure: true,
             freed: HashMap::new(),
         };
         worker.set_mode(setup.mode);
@@ -250,6 +255,10 @@ impl Worker {
             Command::CloseAll => self.close_apps(),
             Command::StartAll => self.start_all(),
             Command::Play(id) => self.play(id),
+            Command::Measure(measure) => {
+                log::info!("memory measuring {}", if measure { "on" } else { "off" });
+                self.measure = measure;
+            }
             Command::Refresh | Command::Quit => {}
         }
     }
@@ -290,9 +299,14 @@ impl Worker {
 
     /// The listed apps that have a group in `groups`, with the memory each holds.
     fn running_apps(&mut self, groups: &[ExeGroup]) -> Vec<(AppId, u64)> {
+        let measure: bool = self.measure;
         let apps: Vec<(AppId, PathBuf)> = self.apps.iter().map(|app: &App| (app.id, app.exe_path.clone())).collect();
         apps.into_iter()
-            .filter_map(|(id, exe)| self.group_of(groups, &exe).map(|group: &ExeGroup| (id, group.private_bytes())))
+            .filter_map(|(id, exe)| {
+                // The memory only while the window is shown; running or not is needed in any case.
+                self.group_of(groups, &exe)
+                    .map(|group: &ExeGroup| (id, if measure { group.private_bytes() } else { 0 }))
+            })
             .collect()
     }
 
@@ -462,9 +476,13 @@ impl Worker {
             None => (None, None),
         };
         let closed: Vec<AppId> = self.closed().iter().map(|entry: &ClosedApp| entry.app_id).collect();
-        let memory: MemoryUse = MemoryUse::now()
-            .inspect_err(|error: &ProcessError| log::warn!("cannot read the memory use: {error}"))
-            .unwrap_or_default();
+        let memory: MemoryUse = if self.measure {
+            MemoryUse::now()
+                .inspect_err(|error: &ProcessError| log::warn!("cannot read the memory use: {error}"))
+                .unwrap_or_default()
+        } else {
+            MemoryUse::default()
+        };
         let freed: u64 = closed
             .iter()
             .filter_map(|id: &AppId| self.freed.get(id))

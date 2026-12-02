@@ -174,8 +174,39 @@ pub(crate) struct GameFocusApp {
     taskbar: TaskbarTheme,
     /// The app being renamed and its name as edited so far.
     renaming: Option<(AppId, String)>,
+    /// Whether the window is shown.
+    visibility: Visibility,
+    /// Whether the worker was last told to measure memory.
+    measuring: bool,
     /// Changes of the taskbar's theme, sent by its watching thread.
     taskbar_changes: Receiver<TaskbarTheme>,
+}
+
+/// Whether the window is shown, set where it is hidden (to the tray) or shown again; shared with the threads that
+/// do so. egui doesn't tell a hidden window from a shown one.
+#[derive(Debug, Clone)]
+pub(crate) struct Visibility(Arc<AtomicBool>);
+
+impl Visibility {
+    /// A window shown (`true`) or hidden at start.
+    pub(crate) fn new(shown: bool) -> Self {
+        Self(Arc::new(AtomicBool::new(shown)))
+    }
+
+    /// Notes that the window is shown.
+    pub(crate) fn show(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    /// Notes that the window is hidden.
+    fn hide(&self) {
+        self.0.store(false, Ordering::Release);
+    }
+
+    /// Whether the window is shown.
+    fn is_shown(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
 }
 
 /// What [`GameFocusApp::new`] needs.
@@ -192,6 +223,8 @@ pub(crate) struct AppParts {
     pub(crate) apps: Vec<App>,
     /// Whether to start hidden to the tray.
     pub(crate) in_tray: bool,
+    /// Whether the window is shown, shared with whoever shows it.
+    pub(crate) visibility: Visibility,
 }
 
 impl GameFocusApp {
@@ -201,7 +234,7 @@ impl GameFocusApp {
         let drawn: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
         // Without a tray icon nothing could bring a hidden window back: it stays shown then.
         if parts.in_tray && parts.tray.is_some() {
-            hide_after_first_frame(ctx, Arc::clone(&drawn));
+            hide_after_first_frame(ctx, Arc::clone(&drawn), parts.visibility.clone());
         }
         // The taskbar's theme changes rarely; a thread sleeps until it does and wakes the window then.
         let (taskbar_sender, taskbar_changes): (Sender<TaskbarTheme>, Receiver<TaskbarTheme>) = mpsc::channel();
@@ -233,6 +266,8 @@ impl GameFocusApp {
             browse_for: None,
             taskbar: TaskbarTheme::current(),
             renaming: None,
+            visibility: parts.visibility,
+            measuring: true,
             taskbar_changes,
         }
     }
@@ -433,6 +468,7 @@ impl GameFocusApp {
         for command in commands {
             match command {
                 TrayCommand::Show => {
+                    self.visibility.show();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -1140,7 +1176,7 @@ fn chip(ui: &mut Ui, text: &str, color: Color32) {
 /// Hides the window once eframe has shown it: eframe makes it visible after painting the first frame, whatever it was
 /// told during that frame, and draws no further frame by itself; a command from another thread with a repaint gets
 /// through, as the tray's and a second start's do.
-fn hide_after_first_frame(ctx: &egui::Context, drawn: Arc<AtomicBool>) {
+fn hide_after_first_frame(ctx: &egui::Context, drawn: Arc<AtomicBool>, visibility: Visibility) {
     let ctx: egui::Context = ctx.clone();
     let spawned: std::io::Result<std::thread::JoinHandle<()>> =
         std::thread::Builder::new().name(String::from("hide-at-start")).spawn(move || {
@@ -1149,6 +1185,7 @@ fn hide_after_first_frame(ctx: &egui::Context, drawn: Arc<AtomicBool>) {
                 std::thread::sleep(FIRST_FRAME_POLL);
             }
             std::thread::sleep(HIDE_AFTER_FIRST_FRAME);
+            visibility.hide();
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             ctx.request_repaint();
         });
@@ -1186,8 +1223,16 @@ impl eframe::App for GameFocusApp {
         let closing: bool = ctx.input(|input: &egui::InputState| input.viewport().close_requested());
         let hide: bool = self.settings.close_action == CloseAction::HideToTray && self.tray.is_some();
         if closing && !self.quitting && hide {
+            self.visibility.hide();
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+        // Memory is measured only while someone can see it: the window shown and not minimized.
+        let minimized: bool = ctx.input(|input: &egui::InputState| input.viewport().minimized.unwrap_or(false));
+        let measure: bool = self.visibility.is_shown() && !minimized;
+        if measure != self.measuring {
+            self.measuring = measure;
+            self.engine.send(Command::Measure(measure));
         }
         if self.status.restore_at.is_some() || self.status.busy.is_some() {
             ctx.request_repaint_after(REFRESH);
