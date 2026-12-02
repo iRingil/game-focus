@@ -34,7 +34,7 @@ pub(crate) enum TrayCommand {
 pub(crate) enum TrayLook {
     /// Auto mode, waiting for a game: blue.
     Watching,
-    /// The background apps are closed: green.
+    /// The background apps are closed: lime.
     AppsClosed,
     /// Manual mode: gray.
     Manual,
@@ -45,7 +45,7 @@ impl TrayLook {
     fn color(self) -> [u8; 4] {
         match self {
             Self::Watching => art::BLUE,
-            Self::AppsClosed => art::GREEN,
+            Self::AppsClosed => art::LIME,
             Self::Manual => art::GRAY,
         }
     }

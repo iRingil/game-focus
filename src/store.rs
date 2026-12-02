@@ -62,6 +62,35 @@ pub(crate) enum StoreError {
     Folder(#[from] std::io::Error),
 }
 
+/// What the window's close button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum CloseAction {
+    /// Hides the window to the tray; GameFocus keeps working.
+    #[default]
+    HideToTray,
+    /// Quits GameFocus.
+    Quit,
+}
+
+impl CloseAction {
+    /// The name stored in the settings.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::HideToTray => "tray",
+            Self::Quit => "quit",
+        }
+    }
+
+    /// The action stored as `key`, if it is one.
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "tray" => Some(Self::HideToTray),
+            "quit" => Some(Self::Quit),
+            _ => None,
+        }
+    }
+}
+
 /// The user's settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Settings {
@@ -71,6 +100,8 @@ pub(crate) struct Settings {
     pub(crate) restore_delay: Duration,
     /// The interface language.
     pub(crate) language: Language,
+    /// What the window's close button does.
+    pub(crate) close_action: CloseAction,
 }
 
 /// An app closed by GameFocus, with how to start it again.
@@ -269,7 +300,11 @@ impl Store {
                 language
             }
         };
-        Ok(Settings { mode, restore_delay, language })
+        let close_action: CloseAction = self
+            .setting("close_action")?
+            .and_then(|key: String| CloseAction::from_key(&key))
+            .unwrap_or_default();
+        Ok(Settings { mode, restore_delay, language, close_action })
     }
 
     /// Saves `settings`.
@@ -280,7 +315,8 @@ impl Store {
     pub(crate) fn save_settings(&self, settings: &Settings) -> Result<(), StoreError> {
         self.set_setting("mode", settings.mode.key())?;
         self.set_setting("restore_delay", &settings.restore_delay.as_secs().to_string())?;
-        self.set_setting("language", settings.language.key())
+        self.set_setting("language", settings.language.key())?;
+        self.set_setting("close_action", settings.close_action.key())
     }
 
     /// The stored value of the setting `key`.
@@ -373,8 +409,13 @@ mod tests {
         let store: Store = Store::in_memory().expect("store");
         let first: Settings = store.settings().expect("settings");
         assert_eq!((first.mode, first.restore_delay), (Mode::Auto, DEFAULT_RESTORE_DELAY));
-        let changed: Settings =
-            Settings { mode: Mode::Manual, restore_delay: Duration::from_secs(40), language: Language::Russian };
+        assert_eq!(first.close_action, CloseAction::HideToTray);
+        let changed: Settings = Settings {
+            mode: Mode::Manual,
+            restore_delay: Duration::from_secs(40),
+            language: Language::Russian,
+            close_action: CloseAction::Quit,
+        };
         store.save_settings(&changed).expect("saved");
         assert_eq!(store.settings().expect("settings"), changed);
     }

@@ -1,7 +1,8 @@
-//! The window: the state with the memory bar, the two lists, the settings dialog, and the picker of running apps.
+//! The window: a top bar (brand, mode, actions), the state with the glowing memory bar, the two lists in sunken
+//! wells, the settings dialog, and the picker of running apps.
 //!
-//! Closing the window hides it to the tray; the tray's Exit quits. The window's thread also keeps the tray icon up to
-//! date, even while the window is hidden.
+//! The close button hides the window to the tray or quits, as set; the tray's Exit always quits. The window's thread
+//! also keeps the tray icon up to date, even while the window is hidden.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,18 +11,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, TextureHandle, Ui, Vec2,
+    self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2,
 };
 
 use crate::APP_NAME;
 use crate::apps::{App, AppId, AppKind, CaptureError, NewApp, display_name};
+use crate::art;
 use crate::autostart::{AutostartEntry, same_file};
 use crate::engine::{Busy, Command, Engine, Status};
+use crate::glyphs::{self, Glyph, Tone};
 use crate::i18n::{Language, Text, fill};
 use crate::icons::exe_icon;
 use crate::process::ExeGroup;
 use crate::sign_in::SignInTask;
-use crate::store::{MAX_RESTORE_DELAY_SECONDS, Settings, Store};
+use crate::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS, Settings, Store};
 use crate::theme;
 use crate::tray::{Tray, TrayCommand, TrayLook};
 use crate::watcher::Mode;
@@ -44,14 +47,23 @@ const ICON_PIXELS: u32 = 32;
 /// Size of app icons in the lists, in points.
 const ICON_SIZE: f32 = 20.0;
 
-/// Height of a list row, in points.
-const ROW_HEIGHT: f32 = 38.0;
+/// Size of the brand emblem as drawn into its texture, in pixels.
+const EMBLEM_PIXELS: u32 = 64;
+
+/// Size of the brand emblem in the top bar, in points.
+const EMBLEM_SIZE: f32 = 26.0;
+
+/// Height of the content of a list row, in points.
+const ROW_CONTENT_HEIGHT: f32 = 30.0;
 
 /// Height of the memory bar, in points.
-const BAR_HEIGHT: f32 = 10.0;
+const BAR_HEIGHT: f32 = 12.0;
 
 /// Corner radius of the memory bar, in points.
-const BAR_RADIUS: u8 = 5;
+const BAR_RADIUS: u8 = 6;
+
+/// Blur of the neon glow of the memory bar and the state dot, in points.
+const GLOW_BLUR: u8 = 16;
 
 /// Tallest the picker's list gets, in points.
 const PICKER_MAX_LIST: f32 = 420.0;
@@ -61,6 +73,12 @@ const PICKER_MIN_LIST: f32 = 120.0;
 
 /// Widest the picker gets, in points.
 const PICKER_WIDTH: f32 = 600.0;
+
+/// Width of the settings dialog, in points.
+const SETTINGS_WIDTH: f32 = 520.0;
+
+/// Width of the settings' controls (fields and drop-downs), so they line up, in points.
+const SETTING_CONTROL_WIDTH: f32 = 200.0;
 
 /// Bytes in a megabyte.
 const MEGABYTE: u64 = 1024 * 1024;
@@ -132,6 +150,8 @@ pub(crate) struct GameFocusApp {
     drawn: Arc<AtomicBool>,
     /// App icons by exe path, loaded once (`None`: the exe has none).
     icons: HashMap<PathBuf, Option<TextureHandle>>,
+    /// The brand emblem of the top bar.
+    emblem: TextureHandle,
     /// The row under the pointer at the last frame.
     hovered: Option<RowKey>,
 }
@@ -161,6 +181,9 @@ impl GameFocusApp {
         if parts.in_tray && parts.tray.is_some() {
             hide_after_first_frame(ctx, Arc::clone(&drawn));
         }
+        let side: usize = EMBLEM_PIXELS as usize;
+        let emblem: egui::ColorImage =
+            egui::ColorImage::from_rgba_unmultiplied([side, side], &art::emblem(EMBLEM_PIXELS, art::BRAND));
         Self {
             store: parts.store,
             engine: parts.engine,
@@ -175,6 +198,7 @@ impl GameFocusApp {
             quitting: false,
             drawn,
             icons: HashMap::new(),
+            emblem: ctx.load_texture("emblem", emblem, egui::TextureOptions::LINEAR),
             hovered: None,
         }
     }
@@ -194,10 +218,11 @@ impl GameFocusApp {
         self.apps.iter().find(|app: &&App| app.id == id).map_or("", |app: &App| app.name.as_str())
     }
 
-    /// The color of the state: green while apps are closed, else blue in Auto mode and gray in Manual mode.
+    /// The color of the state: lime while apps are closed, else blue in Auto mode and gray in Manual mode (the tray
+    /// icon's colors).
     fn state_color(&self) -> Color32 {
         match self.tray_look() {
-            TrayLook::AppsClosed => theme::GREEN,
+            TrayLook::AppsClosed => theme::LIME,
             TrayLook::Watching => theme::BLUE,
             TrayLook::Manual => theme::GRAY,
         }
@@ -336,14 +361,14 @@ impl GameFocusApp {
         });
     }
 
-    /// Adds a game chosen by its exe file.
-    fn choose_game_file(&mut self) {
+    /// Adds an app of the list `kind` chosen by its exe file.
+    fn choose_file(&mut self, kind: AppKind) {
         let picked: Option<PathBuf> = rfd::FileDialog::new().add_filter("exe", &["exe"]).pick_file();
         if let Some(exe) = picked {
             if self.apps.iter().any(|app: &App| same_file(&app.exe_path, &exe)) {
                 return;
             }
-            let new: NewApp = NewApp::from_file(AppKind::Game, &exe, &AutostartEntry::list_all());
+            let new: NewApp = NewApp::from_file(kind, &exe, &AutostartEntry::list_all());
             self.add(&new);
         }
     }
@@ -388,77 +413,88 @@ impl GameFocusApp {
         }
     }
 
-    /// The bar on top: the mode switch and the settings button.
+    /// The top bar: the brand, the mode switch; on the right the actions of Manual mode and the settings.
     fn top_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui: &mut Ui| {
-            let mut mode: Mode = self.settings.mode;
-            Frame::new()
-                .fill(theme::RAISED)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::same(3))
-                .show(ui, |ui: &mut Ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    for (option, label) in [(Mode::Auto, Text::ModeAuto), (Mode::Manual, Text::ModeManual)] {
-                        let selected: bool = mode == option;
-                        let text: RichText = if selected {
-                            RichText::new(self.text(label)).font(theme::strong(14.5)).color(theme::TEXT)
-                        } else {
-                            RichText::new(self.text(label)).color(theme::MUTED)
-                        };
-                        let fill: Color32 = if selected { theme::HOVER } else { Color32::TRANSPARENT };
-                        let button: egui::Button<'_> = egui::Button::new(text)
-                            .fill(fill)
-                            .corner_radius(CornerRadius::same(6))
-                            .min_size(Vec2::new(84.0, 26.0));
-                        if ui.add(button).clicked() {
-                            mode = option;
-                        }
-                    }
-                });
-            self.set_mode(mode);
+            ui.add(egui::Image::from_texture((self.emblem.id(), Vec2::splat(EMBLEM_SIZE))));
+            ui.label(RichText::new(APP_NAME).font(theme::display(19.0)).color(theme::TEXT));
+            ui.add_space(18.0);
+            self.mode_switch(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                if ui.button(self.text(Text::Settings)).clicked() {
+                if glyphs::button(ui, Glyph::Gear, self.text(Text::Settings), Tone::Normal).clicked() {
                     self.settings_open = true;
+                }
+                if self.settings.mode == Mode::Manual {
+                    ui.add_space(6.0);
+                    let idle: bool = self.status.busy.is_none();
+                    ui.add_enabled_ui(idle, |ui: &mut Ui| {
+                        if glyphs::button(ui, Glyph::Play, self.text(Text::StartAll), Tone::Normal).clicked() {
+                            self.engine.send(Command::StartAll);
+                        }
+                        if glyphs::button(ui, Glyph::Stop, self.text(Text::CloseAll), Tone::Lime).clicked() {
+                            self.engine.send(Command::CloseAll);
+                        }
+                    });
                 }
             });
         });
     }
 
-    /// The state: a colored dot and line, what the mode does, the memory bar, the buttons of Manual mode, a problem.
+    /// The segmented Auto / Manual switch.
+    fn mode_switch(&mut self, ui: &mut Ui) {
+        let mut mode: Mode = self.settings.mode;
+        Frame::new()
+            .fill(theme::WELL)
+            .stroke(Stroke::new(1.0, theme::LINE))
+            .corner_radius(CornerRadius::same(9))
+            .inner_margin(Margin::same(3))
+            .show(ui, |ui: &mut Ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (option, label) in [(Mode::Auto, Text::ModeAuto), (Mode::Manual, Text::ModeManual)] {
+                    let selected: bool = mode == option;
+                    let text: RichText = if selected {
+                        RichText::new(self.text(label)).font(theme::strong(14.5)).color(theme::TEXT)
+                    } else {
+                        RichText::new(self.text(label)).color(theme::MUTED)
+                    };
+                    let fill: Color32 = if selected { theme::HOVER } else { Color32::TRANSPARENT };
+                    let button: egui::Button<'_> = egui::Button::new(text)
+                        .fill(fill)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(theme::RADIUS))
+                        .min_size(Vec2::new(92.0, 28.0));
+                    if ui.add(button).clicked() {
+                        mode = option;
+                    }
+                }
+            });
+        self.set_mode(mode);
+    }
+
+    /// The state: a glowing dot and the state line, what the mode does, the memory bar, a problem.
     fn state(&mut self, ui: &mut Ui) {
         let color: Color32 = self.state_color();
         ui.horizontal(|ui: &mut Ui| {
-            let (dot, _): (egui::Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-            ui.painter().circle_filled(dot.center(), 6.0, color);
-            ui.label(RichText::new(self.status_text(Instant::now())).font(theme::display(26.0)).color(theme::TEXT));
+            let (dot, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+            let painter: &egui::Painter = ui.painter();
+            painter.add(
+                theme::glow(color, GLOW_BLUR).as_shape(Rect::from_center_size(dot.center(), Vec2::splat(12.0)), 6),
+            );
+            painter.circle_filled(dot.center(), 6.0, color);
+            ui.label(RichText::new(self.status_text(Instant::now())).font(theme::display(28.0)).color(theme::TEXT));
         });
         let hint: Text = match self.settings.mode {
             Mode::Auto => Text::ModeAutoHint,
             Mode::Manual => Text::ModeManualHint,
         };
         ui.label(RichText::new(self.text(hint)).color(theme::MUTED));
-        ui.add_space(14.0);
-        self.memory_bar(ui, color);
-        if self.settings.mode == Mode::Manual {
-            ui.add_space(12.0);
-            ui.horizontal(|ui: &mut Ui| {
-                let idle: bool = self.status.busy.is_none();
-                let close: egui::Button<'_> =
-                    egui::Button::new(RichText::new(self.text(Text::CloseAll)).color(theme::BACKGROUND).strong())
-                        .fill(theme::GREEN);
-                if ui.add_enabled(idle, close).clicked() {
-                    self.engine.send(Command::CloseAll);
-                }
-                if ui.add_enabled(idle, egui::Button::new(self.text(Text::StartAll))).clicked() {
-                    self.engine.send(Command::StartAll);
-                }
-            });
-        }
+        ui.add_space(18.0);
+        self.memory_bar(ui);
         if let Some(problem) = self.problem.clone() {
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             Frame::new()
-                .fill(theme::RED.gamma_multiply(0.15))
-                .stroke(Stroke::new(1.0, theme::RED.gamma_multiply(0.5)))
+                .fill(theme::RED.gamma_multiply(0.12))
+                .stroke(Stroke::new(1.0, theme::RED.gamma_multiply(0.6)))
                 .corner_radius(CornerRadius::same(theme::RADIUS))
                 .inner_margin(Margin::symmetric(12, 8))
                 .show(ui, |ui: &mut Ui| {
@@ -466,7 +502,7 @@ impl GameFocusApp {
                         let text: String = fill(self.language().text(Text::Problem), &[&problem]);
                         ui.label(RichText::new(text).color(theme::RED));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                            if ui.small_button(self.text(Text::Dismiss)).clicked() {
+                            if glyphs::button(ui, Glyph::Cross, self.text(Text::Dismiss), Tone::Normal).clicked() {
                                 self.problem = None;
                             }
                         });
@@ -475,50 +511,55 @@ impl GameFocusApp {
         }
     }
 
-    /// The memory bar: the RAM in use, the part of it held by the running background apps in the state color.
-    fn memory_bar(&self, ui: &mut Ui, color: Color32) {
+    /// The memory bar: the RAM in use; the part the running background apps hold glows blue, and while apps are
+    /// closed, the part closing them freed glows lime beyond it.
+    fn memory_bar(&self, ui: &mut Ui) {
         let total: u64 = self.status.memory.total.max(1);
         let used: u64 = self.status.memory.used.min(total);
         let held: u64 = self.background_bytes().min(used);
+        let freed: u64 = self.status.freed.min(total.saturating_sub(used));
         let width: f32 = ui.available_width();
-        let (bar, _): (egui::Rect, egui::Response) =
-            ui.allocate_exact_size(Vec2::new(width, BAR_HEIGHT), Sense::hover());
-        let painter: &egui::Painter = ui.painter();
+        let (bar, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::new(width, BAR_HEIGHT), Sense::hover());
+        let fraction = |bytes: u64| -> f32 { bar.width() * (bytes as f64 / total as f64) as f32 };
         let radius: CornerRadius = CornerRadius::same(BAR_RADIUS);
+        let painter: &egui::Painter = ui.painter();
         painter.rect_filled(bar, radius, theme::RAISED);
-        let used_width: f32 = bar.width() * (used as f64 / total as f64) as f32;
-        let held_width: f32 = bar.width() * (held as f64 / total as f64) as f32;
-        let used_rect: egui::Rect = egui::Rect::from_min_size(bar.min, Vec2::new(used_width, bar.height()));
-        painter.rect_filled(used_rect, radius, theme::MEMORY);
-        // Narrower than its rounded ends, the part would read as a dot.
-        if held_width >= f32::from(BAR_RADIUS) * 2.0 {
-            let held_rect: egui::Rect = egui::Rect::from_min_max(
-                egui::pos2(used_rect.max.x - held_width, bar.min.y),
-                egui::pos2(used_rect.max.x, bar.max.y),
-            );
-            painter.rect_filled(held_rect, radius, color);
+        let used_end: f32 = bar.min.x + fraction(used);
+        painter.rect_filled(Rect::from_min_max(bar.min, egui::pos2(used_end, bar.max.y)), radius, theme::MEMORY);
+        // A part narrower than its rounded ends would read as a dot.
+        let wide_enough = |part: f32| -> bool { part >= f32::from(BAR_RADIUS) * 2.0 };
+        let held_width: f32 = fraction(held);
+        if wide_enough(held_width) {
+            let part: Rect =
+                Rect::from_min_max(egui::pos2(used_end - held_width, bar.min.y), egui::pos2(used_end, bar.max.y));
+            painter.add(theme::glow(theme::BLUE, GLOW_BLUR).as_shape(part, radius));
+            painter.rect_filled(part, radius, theme::BLUE);
         }
-        ui.add_space(6.0);
+        let freed_width: f32 = fraction(freed);
+        if wide_enough(freed_width) {
+            let part: Rect =
+                Rect::from_min_max(egui::pos2(used_end, bar.min.y), egui::pos2(used_end + freed_width, bar.max.y));
+            painter.add(theme::glow(theme::LIME, GLOW_BLUR).as_shape(part, radius));
+            painter.rect_stroke(part.shrink(1.0), radius, Stroke::new(2.0, theme::LIME), egui::StrokeKind::Inside);
+        }
+        ui.add_space(8.0);
         ui.horizontal(|ui: &mut Ui| {
             let in_use: String = fill(self.text(Text::MemoryInUse), &[&self.size_text(used), &self.size_text(total)]);
-            ui.label(RichText::new(in_use).font(theme::display(15.0)).color(theme::TEXT));
+            ui.label(RichText::new(in_use).font(theme::display(16.0)).color(theme::TEXT));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                // While apps are closed: what closing them freed; else what the running ones hold.
-                let note: Option<String> = if self.status.freed > 0 {
-                    Some(fill(self.text(Text::Freed), &[&self.size_text(self.status.freed)]))
+                if self.status.freed > 0 {
+                    let note: String = fill(self.text(Text::Freed), &[&self.size_text(self.status.freed)]);
+                    ui.label(RichText::new(note).font(theme::display(16.0)).color(theme::LIME));
                 } else if held > 0 {
-                    Some(fill(self.text(Text::HeldByApps), &[&self.size_text(held)]))
-                } else {
-                    None
-                };
-                if let Some(note) = note {
-                    ui.label(RichText::new(note).font(theme::display(15.0)).color(color));
+                    let note: String = fill(self.text(Text::HeldByApps), &[&self.size_text(held)]);
+                    ui.label(RichText::new(note).font(theme::display(16.0)).color(theme::BLUE));
                 }
             });
         });
     }
 
-    /// One list: its heading with the add buttons, its rows, or what to do while it is empty.
+    /// One list: its heading with the add buttons, and below it a sunken well with its rows (or what to do while it
+    /// is empty) filling the rest of the column.
     fn list(&mut self, ui: &mut Ui, kind: AppKind) {
         let (title, empty): (Text, Text) = match kind {
             AppKind::Background => (Text::BackgroundApps, Text::NoBackgroundApps),
@@ -528,66 +569,72 @@ impl GameFocusApp {
         ui.horizontal(|ui: &mut Ui| {
             ui.label(RichText::new(self.text(title)).font(theme::strong(17.0)));
             if !rows.is_empty() {
-                ui.label(RichText::new(rows.len().to_string()).color(theme::MUTED));
+                ui.label(RichText::new(rows.len().to_string()).font(theme::strong(15.0)).color(theme::MUTED));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                if kind == AppKind::Game && ui.button(self.text(Text::ChooseExe)).clicked() {
-                    self.choose_game_file();
+                if glyphs::button(ui, Glyph::Folder, self.text(Text::ChooseExe), Tone::Normal).clicked() {
+                    self.choose_file(kind);
                 }
-                if ui.button(self.text(Text::AddRunning)).clicked() {
+                if glyphs::button(ui, Glyph::Plus, self.text(Text::AddRunning), Tone::Normal).clicked() {
                     self.open_picker(kind);
                 }
             });
         });
-        ui.add_space(6.0);
-        if rows.is_empty() {
-            ui.label(RichText::new(self.text(empty)).color(theme::MUTED));
-            return;
-        }
-        egui::ScrollArea::vertical().id_salt(kind.key()).auto_shrink([false, true]).show(ui, |ui: &mut Ui| {
-            for app in &rows {
-                self.app_row(ui, app);
-            }
-        });
+        ui.add_space(8.0);
+        let height: f32 = ui.available_height();
+        Frame::new()
+            .fill(theme::WELL)
+            .stroke(Stroke::new(1.0, theme::LINE))
+            .corner_radius(CornerRadius::same(theme::BIG_RADIUS))
+            .inner_margin(Margin::same(8))
+            .show(ui, |ui: &mut Ui| {
+                ui.set_min_size(Vec2::new(ui.available_width(), (height - 18.0).max(0.0)));
+                if rows.is_empty() {
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui: &mut Ui| {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(self.text(empty)).color(theme::MUTED));
+                    });
+                    return;
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt(kind.key())
+                    .auto_shrink([false, false])
+                    .show(ui, |ui: &mut Ui| {
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        for app in &rows {
+                            self.app_row(ui, app);
+                        }
+                    });
+            });
     }
 
     /// One row of a list: icon, name, and on the right what it does now (memory, closed, not running) and its
-    /// buttons; the remove button shows on hover.
+    /// buttons; the remove cross shows on hover and keeps its place while hidden.
     fn app_row(&mut self, ui: &mut Ui, app: &App) {
         let key: RowKey = RowKey::App(app.id);
         let hovered: bool = self.hovered == Some(key);
         let icon: Option<TextureHandle> = self.icon(ui.ctx(), &app.exe_path);
         let response: egui::InnerResponse<()> = row_frame(hovered).show(ui, |ui: &mut Ui| {
-            let size: Vec2 = Vec2::new(ui.available_width(), ROW_HEIGHT - 12.0);
+            let size: Vec2 = Vec2::new(ui.available_width(), ROW_CONTENT_HEIGHT);
             ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui: &mut Ui| {
                 icon_image(ui, icon.as_ref(), &app.name);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                    // The remove button keeps its place while hidden, so the row neither grows nor shifts on hover.
-                    let cross: egui::Button<'_> =
-                        egui::Button::new(RichText::new("×").size(15.0).color(theme::MUTED)).frame(false);
-                    let remove: egui::Response = ui
-                        .scope(|ui: &mut Ui| {
-                            ui.spacing_mut().button_padding = Vec2::new(4.0, 0.0);
-                            ui.add_visible(hovered, cross)
-                        })
-                        .inner
-                        .on_hover_text(self.text(Text::RemoveHint));
-                    if remove.clicked() {
+                    if remove_cross(ui, hovered).on_hover_text(self.text(Text::RemoveHint)).clicked() {
                         self.remove(app.id);
                     }
-                    if app.kind == AppKind::Game && self.status.memory_of(app.id).is_none() {
-                        let play: egui::Button<'_> =
-                            egui::Button::new(RichText::new(self.text(Text::Play)).color(theme::BACKGROUND).strong())
-                                .fill(theme::BLUE);
-                        if ui.add(play).clicked() {
-                            self.engine.send(Command::Play(app.id));
-                        }
+                    let running: Option<u64> = self.status.memory_of(app.id);
+                    if app.kind == AppKind::Game
+                        && running.is_none()
+                        && glyphs::button(ui, Glyph::Play, self.text(Text::Play), Tone::Blue).clicked()
+                    {
+                        self.engine.send(Command::Play(app.id));
                     }
                     if self.status.closed.contains(&app.id) {
                         chip(ui, self.text(Text::ClosedByUs), theme::AMBER);
-                    } else if let Some(bytes) = self.status.memory_of(app.id) {
-                        let color: Color32 = if app.kind == AppKind::Game { theme::GREEN } else { theme::TEXT };
-                        ui.label(RichText::new(self.size_text(bytes)).font(theme::display(15.0)).color(color));
+                    } else if let Some(bytes) = running {
+                        let color: Color32 = if app.kind == AppKind::Game { theme::LIME } else { theme::TEXT };
+                        ui.label(RichText::new(self.size_text(bytes)).font(theme::display(15.5)).color(color));
                     } else {
                         ui.label(RichText::new(self.text(Text::NotRunning)).color(theme::MUTED));
                     }
@@ -599,11 +646,10 @@ impl GameFocusApp {
             });
         });
         self.track_hover(ui, key, response.response.rect);
-        ui.add_space(4.0);
     }
 
     /// Remembers whether the pointer is over the row `key` drawn in `rect`.
-    fn track_hover(&mut self, ui: &Ui, key: RowKey, rect: egui::Rect) {
+    fn track_hover(&mut self, ui: &Ui, key: RowKey, rect: Rect) {
         if ui.rect_contains_pointer(rect) {
             if self.hovered != Some(key) {
                 self.hovered = Some(key);
@@ -615,53 +661,85 @@ impl GameFocusApp {
         }
     }
 
-    /// The settings dialog, while open.
+    /// The settings dialog, while open: one setting per row, its control on the right, an info mark at the end.
     fn settings_dialog(&mut self, ctx: &egui::Context) {
         if !self.settings_open {
             return;
         }
         let mut close: bool = false;
+        let width: f32 = SETTINGS_WIDTH.min(ctx.content_rect().width() - 80.0);
         let response: egui::ModalResponse<()> =
             egui::Modal::new(egui::Id::unique("settings")).frame(dialog_frame()).show(ctx, |ui: &mut Ui| {
-                ui.set_width(420.0_f32.min(ctx.content_rect().width() - 80.0));
-                ui.label(RichText::new(self.text(Text::Settings)).font(theme::strong(18.0)));
-                ui.add_space(12.0);
-                ui.label(self.text(Text::RestoreDelay));
-                let mut seconds: u64 = self.settings.restore_delay.as_secs();
-                let suffix: String = format!(" {}", self.text(Text::Seconds));
-                let delay: egui::DragValue<'_> =
-                    egui::DragValue::new(&mut seconds).range(0..=MAX_RESTORE_DELAY_SECONDS).suffix(suffix);
-                if ui.add(delay).changed() {
-                    self.settings.restore_delay = Duration::from_secs(seconds);
-                    self.save_settings();
-                    self.engine.send(Command::RestoreDelay(self.settings.restore_delay));
-                }
-                ui.add_space(12.0);
-                ui.label(self.text(Text::Language));
-                let mut language: Language = self.settings.language;
-                egui::ComboBox::from_id_salt("language").selected_text(language.native_name()).show_ui(
+                ui.set_width(width);
+                ui.label(RichText::new(self.text(Text::Settings)).font(theme::strong(19.0)));
+                ui.add_space(16.0);
+                // 1. Restore delay.
+                self.setting_row(ui, Text::RestoreDelay, Text::RestoreDelayInfo, |app: &mut Self, ui: &mut Ui| {
+                    let mut seconds: u64 = app.settings.restore_delay.as_secs();
+                    let suffix: String = format!(" {}", app.text(Text::Seconds));
+                    let delay: egui::DragValue<'_> =
+                        egui::DragValue::new(&mut seconds).range(0..=MAX_RESTORE_DELAY_SECONDS).suffix(suffix);
+                    if ui.add_sized(Vec2::new(SETTING_CONTROL_WIDTH, 30.0), delay).changed() {
+                        app.settings.restore_delay = Duration::from_secs(seconds);
+                        app.save_settings();
+                        app.engine.send(Command::RestoreDelay(app.settings.restore_delay));
+                    }
+                });
+                // 2. Language.
+                self.setting_row(ui, Text::Language, Text::LanguageInfo, |app: &mut Self, ui: &mut Ui| {
+                    let mut language: Language = app.settings.language;
+                    egui::ComboBox::from_id_salt("language")
+                        .width(SETTING_CONTROL_WIDTH)
+                        .selected_text(language.native_name())
+                        .show_ui(ui, |ui: &mut Ui| {
+                            for option in Language::ALL {
+                                ui.selectable_value(&mut language, option, option.native_name());
+                            }
+                        });
+                    if language != app.settings.language {
+                        app.set_language(language);
+                    }
+                });
+                // 3. Start with Windows.
+                self.setting_row(
                     ui,
-                    |ui: &mut Ui| {
-                        for option in Language::ALL {
-                            ui.selectable_value(&mut language, option, option.native_name());
+                    Text::StartWithWindows,
+                    Text::StartWithWindowsHint,
+                    |app: &mut Self, ui: &mut Ui| {
+                        let mut starts: bool = app.starts_with_windows;
+                        if glyphs::switch(ui, &mut starts).changed() {
+                            match SignInTask::set(starts) {
+                                Ok(()) => app.starts_with_windows = starts,
+                                Err(error) => app.problem = Some(error.to_string()),
+                            }
                         }
                     },
                 );
-                if language != self.settings.language {
-                    self.set_language(language);
-                }
-                ui.add_space(12.0);
-                let mut starts: bool = self.starts_with_windows;
-                if ui.checkbox(&mut starts, self.text(Text::StartWithWindows)).changed() {
-                    match SignInTask::set(starts) {
-                        Ok(()) => self.starts_with_windows = starts,
-                        Err(error) => self.problem = Some(error.to_string()),
+                // 4. What the close button does.
+                self.setting_row(ui, Text::CloseButton, Text::CloseButtonInfo, |app: &mut Self, ui: &mut Ui| {
+                    let mut action: CloseAction = app.settings.close_action;
+                    let label = |action: CloseAction| -> &'static str {
+                        match action {
+                            CloseAction::HideToTray => app.text(Text::CloseHides),
+                            CloseAction::Quit => app.text(Text::CloseQuits),
+                        }
+                    };
+                    egui::ComboBox::from_id_salt("close-action")
+                        .width(SETTING_CONTROL_WIDTH)
+                        .selected_text(label(action))
+                        .show_ui(ui, |ui: &mut Ui| {
+                            for option in [CloseAction::HideToTray, CloseAction::Quit] {
+                                ui.selectable_value(&mut action, option, label(option));
+                            }
+                        });
+                    if action != app.settings.close_action {
+                        app.settings.close_action = action;
+                        app.save_settings();
                     }
-                }
-                ui.label(RichText::new(self.text(Text::StartWithWindowsHint)).small().color(theme::MUTED));
-                ui.add_space(16.0);
+                });
+                ui.add_space(14.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                    if ui.button(self.text(Text::Close)).clicked() {
+                    if glyphs::button(ui, Glyph::Cross, self.text(Text::Close), Tone::Normal).clicked() {
                         close = true;
                     }
                 });
@@ -671,6 +749,25 @@ impl GameFocusApp {
         }
     }
 
+    /// One row of the settings: `label` on the left, the control `control` draws on the right, then the info mark
+    /// showing `info`.
+    fn setting_row(&mut self, ui: &mut Ui, label: Text, info: Text, control: impl FnOnce(&mut Self, &mut Ui)) {
+        let size: Vec2 = Vec2::new(ui.available_width(), 40.0);
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui: &mut Ui| {
+            ui.label(RichText::new(self.text(label)).color(theme::TEXT));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
+                glyphs::info(ui, self.text(info));
+                ui.add_space(4.0);
+                control(self, ui);
+            });
+        });
+        let rule: f32 = ui.cursor().top();
+        let left: f32 = ui.min_rect().left();
+        let right: f32 = left + ui.available_width();
+        ui.painter().hline(left..=right, rule, Stroke::new(1.0, theme::LINE.gamma_multiply(0.5)));
+        ui.add_space(2.0);
+    }
+
     /// The picker of running apps, while open.
     fn picker_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut picker) = self.picker.take() else { return };
@@ -678,7 +775,7 @@ impl GameFocusApp {
             AppKind::Background => Text::PickBackground,
             AppKind::Game => Text::PickGame,
         };
-        let screen: egui::Rect = ctx.content_rect();
+        let screen: Rect = ctx.content_rect();
         let width: f32 = PICKER_WIDTH.min(screen.width() - 80.0).max(200.0);
         let list_height: f32 = (screen.height() - 260.0).clamp(PICKER_MIN_LIST, PICKER_MAX_LIST);
         let mut picked: Option<usize> = None;
@@ -686,18 +783,19 @@ impl GameFocusApp {
         let response: egui::ModalResponse<()> =
             egui::Modal::new(egui::Id::unique("picker")).frame(dialog_frame()).show(ctx, |ui: &mut Ui| {
                 ui.set_width(width);
-                ui.label(RichText::new(self.text(title)).font(theme::strong(18.0)));
+                ui.label(RichText::new(self.text(title)).font(theme::strong(19.0)));
                 ui.label(RichText::new(self.text(Text::PickerHint)).color(theme::MUTED));
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 let search: egui::Response = ui.add(
                     egui::TextEdit::singleline(&mut picker.search)
                         .hint_text(self.text(Text::Search))
-                        .desired_width(f32::INFINITY),
+                        .desired_width(f32::INFINITY)
+                        .margin(Margin::symmetric(10, 7)),
                 );
                 if !std::mem::replace(&mut picker.focused, true) {
                     search.request_focus();
                 }
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 let needle: String = picker.search.to_lowercase();
                 let shown: Vec<usize> = picker
                     .candidates
@@ -715,6 +813,7 @@ impl GameFocusApp {
                     .max_height(list_height)
                     .auto_shrink([false, false])
                     .show(ui, |ui: &mut Ui| {
+                        ui.spacing_mut().item_spacing.y = 6.0;
                         if shown.is_empty() {
                             ui.label(RichText::new(self.text(Text::NothingFound)).color(theme::MUTED));
                         }
@@ -725,9 +824,9 @@ impl GameFocusApp {
                             }
                         }
                     });
-                ui.add_space(10.0);
+                ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                    if ui.button(self.text(Text::Close)).clicked() {
+                    if glyphs::button(ui, Glyph::Cross, self.text(Text::Close), Tone::Normal).clicked() {
                         close = true;
                     }
                 });
@@ -769,7 +868,12 @@ impl GameFocusApp {
             ui.horizontal(|ui: &mut Ui| {
                 icon_image(ui, icon.as_ref(), &candidate.name);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                    ui.label(RichText::new(self.size_text(candidate.bytes)).font(theme::display(15.0)));
+                    // A plus at the right end while hovered: the row adds the app.
+                    let (slot, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                    if hovered {
+                        glyphs::paint(ui.painter(), slot.center(), Glyph::Plus, theme::LIME);
+                    }
+                    ui.label(RichText::new(self.size_text(candidate.bytes)).font(theme::display(15.5)));
                     ui.with_layout(Layout::top_down(Align::Min), |ui: &mut Ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.add(egui::Label::new(RichText::new(&candidate.name).font(theme::strong(14.5))).truncate());
@@ -779,9 +883,8 @@ impl GameFocusApp {
                 });
             });
         });
-        let rect: egui::Rect = response.response.rect;
+        let rect: Rect = response.response.rect;
         self.track_hover(ui, key, rect);
-        ui.add_space(4.0);
         let clicked: bool = ui.interact(rect, ui.scope_id().with(("candidate", index)), Sense::click()).clicked();
         if hovered {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -795,16 +898,33 @@ fn dialog_frame() -> Frame {
     Frame::new()
         .fill(theme::SURFACE)
         .stroke(Stroke::new(1.0, theme::LINE))
-        .corner_radius(CornerRadius::same(12))
+        .corner_radius(CornerRadius::same(theme::BIG_RADIUS))
         .inner_margin(Margin::same(24))
+        .shadow(egui::Shadow { offset: [0, 10], blur: 40, spread: 0, color: Color32::from_black_alpha(140) })
 }
 
-/// The frame of a row: raised, lighter while hovered.
+/// The frame of a row: raised, lighter and rimmed while hovered.
 fn row_frame(hovered: bool) -> Frame {
+    let (fill, rim): (Color32, Color32) =
+        if hovered { (theme::HOVER, theme::LINE) } else { (theme::RAISED, Color32::TRANSPARENT) };
     Frame::new()
-        .fill(if hovered { theme::HOVER } else { theme::RAISED })
+        .fill(fill)
+        .stroke(Stroke::new(1.0, rim))
         .corner_radius(CornerRadius::same(theme::RADIUS))
         .inner_margin(Margin::symmetric(12, 6))
+}
+
+/// The remove cross of a row: shown while the row is hovered, its place kept while hidden.
+fn remove_cross(ui: &mut Ui, shown: bool) -> egui::Response {
+    let (rect, response): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    if shown {
+        let color: Color32 = if response.hovered() { theme::RED } else { theme::MUTED };
+        if response.hovered() {
+            ui.painter().rect_filled(rect, CornerRadius::same(6), theme::RED.gamma_multiply(0.15));
+        }
+        glyphs::paint(ui.painter(), rect.center(), Glyph::Cross, color);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// An app icon, or (when the exe has none) the first letter of the app's `name` in a square of the icon's size.
@@ -814,13 +934,11 @@ fn icon_image(ui: &mut Ui, icon: Option<&TextureHandle>, name: &str) {
             ui.add(egui::Image::from_texture((texture.id(), Vec2::splat(ICON_SIZE))));
         }
         None => {
-            let (rect, _): (egui::Rect, egui::Response) =
-                ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::hover());
+            let (rect, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::hover());
             ui.painter().rect_filled(rect, CornerRadius::same(5), theme::MEMORY);
             let letter: String =
                 name.chars().next().map(|first: char| first.to_uppercase().collect()).unwrap_or_default();
-            ui.painter()
-                .text(rect.center(), egui::Align2::CENTER_CENTER, letter, theme::strong(12.0), theme::TEXT);
+            glyphs::centered_text(ui.painter(), rect, letter, theme::strong(12.0), theme::TEXT);
         }
     }
 }
@@ -828,9 +946,10 @@ fn icon_image(ui: &mut Ui, icon: Option<&TextureHandle>, name: &str) {
 /// A small colored label with a tinted background.
 fn chip(ui: &mut Ui, text: &str, color: Color32) {
     Frame::new()
-        .fill(color.gamma_multiply(0.16))
+        .fill(color.gamma_multiply(0.14))
+        .stroke(Stroke::new(1.0, color.gamma_multiply(0.5)))
         .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(8, 2))
+        .inner_margin(Margin::symmetric(9, 2))
         .show(ui, |ui: &mut Ui| {
             ui.label(RichText::new(text).color(color).small());
         });
@@ -877,9 +996,11 @@ impl eframe::App for GameFocusApp {
         if let Some(tray) = &mut self.tray {
             tray.show(look, &tooltip);
         }
-        // The close button hides the window to the tray, unless the tray's Exit asked to quit or there is no tray.
+        // The close button hides the window to the tray when set so, unless the tray's Exit asked to quit or there is
+        // no tray to bring it back.
         let closing: bool = ctx.input(|input: &egui::InputState| input.viewport().close_requested());
-        if closing && !self.quitting && self.tray.is_some() {
+        let hide: bool = self.settings.close_action == CloseAction::HideToTray && self.tray.is_some();
+        if closing && !self.quitting && hide {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
@@ -890,36 +1011,35 @@ impl eframe::App for GameFocusApp {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.drawn.store(true, Ordering::Release);
-        let bar: Frame = Frame::new().fill(theme::SURFACE).inner_margin(Margin::symmetric(20, 10));
+        let bar: Frame = Frame::new()
+            .fill(theme::SURFACE)
+            .inner_margin(Margin::symmetric(20, 12))
+            .stroke(Stroke::new(1.0, theme::LINE.gamma_multiply(0.6)));
         egui::Panel::top("bar")
             .frame(bar)
             .show_separator_line(false)
             .show(ui, |ui: &mut Ui| self.top_bar(ui));
         let state: Frame =
-            Frame::new().fill(theme::SURFACE).inner_margin(Margin { left: 20, right: 20, top: 8, bottom: 20 });
+            Frame::new().fill(theme::SURFACE).inner_margin(Margin { left: 24, right: 24, top: 18, bottom: 22 });
         egui::Panel::top("state")
             .frame(state)
             .show_separator_line(false)
             .show(ui, |ui: &mut Ui| self.state(ui));
         let lists: Frame = Frame::new().fill(theme::BACKGROUND).inner_margin(Margin::same(20));
         egui::CentralPanel::default_margins().frame(lists).show(ui, |ui: &mut Ui| {
-            ui.columns(2, |columns: &mut [Ui]| {
-                if let [left, right] = columns {
-                    // Left-aligned, not justified: columns stretch wrapped text to their width otherwise.
-                    let layout: Layout = Layout::top_down(Align::Min);
-                    // A gutter between the two lists.
-                    let gutter: i8 = 14;
-                    let (left_margin, right_margin): (Margin, Margin) =
-                        (Margin { right: gutter, ..Margin::ZERO }, Margin { left: gutter, ..Margin::ZERO });
-                    left.with_layout(layout, |ui: &mut Ui| {
-                        Frame::new()
-                            .inner_margin(left_margin)
-                            .show(ui, |ui: &mut Ui| self.list(ui, AppKind::Background));
-                    });
-                    right.with_layout(layout, |ui: &mut Ui| {
-                        Frame::new().inner_margin(right_margin).show(ui, |ui: &mut Ui| self.list(ui, AppKind::Game));
-                    });
-                }
+            // Two equal halves with a gutter between them.
+            let gutter: f32 = 20.0;
+            let full: Rect = ui.available_rect_before_wrap();
+            let half: f32 = (full.width() - gutter) / 2.0;
+            let left: Rect = Rect::from_min_size(full.min, Vec2::new(half, full.height()));
+            let right: Rect =
+                Rect::from_min_size(egui::pos2(full.min.x + half + gutter, full.min.y), Vec2::new(half, full.height()));
+            let layout: Layout = Layout::top_down(Align::Min);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(left).layout(layout), |ui: &mut Ui| {
+                self.list(ui, AppKind::Background);
+            });
+            ui.scope_builder(egui::UiBuilder::new().max_rect(right).layout(layout), |ui: &mut Ui| {
+                self.list(ui, AppKind::Game);
             });
         });
         let ctx: egui::Context = ui.ctx().clone();
