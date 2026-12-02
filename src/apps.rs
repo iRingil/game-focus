@@ -189,18 +189,49 @@ fn version_info(path: &Path) -> Option<Vec<u8>> {
     Some(data)
 }
 
-/// The string `key` of the version information `data`, in its first language; `None` when missing or empty.
+/// The string `key` of the version information `data`, from the first string table that has it; `None` when missing
+/// or empty.
 fn version_string(data: &[u8], key: &str) -> Option<String> {
-    // 1. The first language and code page of the string tables.
-    let translation: &[u8] = query_value(data, r"\VarFileInfo\Translation")?;
-    let [l0, l1, c0, c1, ..] = *translation else { return None };
-    let (language, code_page): (u16, u16) = (u16::from_le_bytes([l0, l1]), u16::from_le_bytes([c0, c1]));
-    // 2. The string in that table.
-    let text: &[u8] = query_value(data, &format!(r"\StringFileInfo\{language:04x}{code_page:04x}\{key}"))?;
-    let units: Vec<u16> = text.as_chunks::<2>().0.iter().map(|pair: &[u8; 2]| u16::from_le_bytes(*pair)).collect();
-    let end: usize = units.iter().position(|&unit: &u16| unit == 0).unwrap_or(units.len());
-    let description: String = String::from_utf16_lossy(units.get(..end)?).trim().to_owned();
-    (!description.is_empty()).then_some(description)
+    let declared: Vec<(u16, u16)> = query_value(data, r"\VarFileInfo\Translation")
+        .map(|translation: &[u8]| {
+            translation
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&[l0, l1, c0, c1]: &[u8; 4]| (u16::from_le_bytes([l0, l1]), u16::from_le_bytes([c0, c1])))
+                .collect()
+        })
+        .unwrap_or_default();
+    string_tables(&declared).into_iter().find_map(|table: String| {
+        let text: &[u8] = query_value(data, &format!(r"\StringFileInfo\{table}\{key}"))?;
+        let units: Vec<u16> = text.as_chunks::<2>().0.iter().map(|pair: &[u8; 2]| u16::from_le_bytes(*pair)).collect();
+        let end: usize = units.iter().position(|&unit: &u16| unit == 0).unwrap_or(units.len());
+        let value: String = String::from_utf16_lossy(units.get(..end)?).trim().to_owned();
+        (!value.is_empty()).then_some(value)
+    })
+}
+
+/// The string tables (`llllcccc`: language, code page) to look in, in order: those the file declares, then the same
+/// code pages in US English, then the common ones. Files often declare a table their strings are not in (Forza
+/// Horizon 6 declares `000004e4` and keeps them in `040904e4`).
+fn string_tables(declared: &[(u16, u16)]) -> Vec<String> {
+    /// US English.
+    const ENGLISH: u16 = 0x0409;
+    /// The code pages tables use: Unicode and Western.
+    const COMMON: [(u16, u16); 4] = [(ENGLISH, 0x04B0), (ENGLISH, 0x04E4), (0, 0x04B0), (0, 0x04E4)];
+    let mut tables: Vec<String> = Vec::new();
+    let pairs = declared
+        .iter()
+        .copied()
+        .chain(declared.iter().map(|&(_, code_page): &(u16, u16)| (ENGLISH, code_page)))
+        .chain(COMMON);
+    for (language, code_page) in pairs {
+        let table: String = format!("{language:04x}{code_page:04x}");
+        if !tables.contains(&table) {
+            tables.push(table);
+        }
+    }
+    tables
 }
 
 /// The bytes of the value `name` in the version information `data` (a string value: UTF-16 units, NUL included).
@@ -261,6 +292,13 @@ mod tests {
         let exe: &Path = Path::new(r"D:\Games\Baldurs Gate 3\bin\bg3.exe");
         assert_eq!(installed_name(exe, &programs), Some(String::from("Baldur's Gate 3")));
         assert_eq!(installed_name(Path::new(r"C:\Tools\x.exe"), &programs), None);
+    }
+
+    /// The declared tables come first, then the same code pages in English, then the common ones, without repeats.
+    #[test]
+    fn string_tables_try_the_declared_then_the_common() {
+        let tables: Vec<String> = string_tables(&[(0, 0x04E4)]);
+        assert_eq!(tables, vec!["000004e4", "040904e4", "040904b0", "000004b0"]);
     }
 
     /// A Windows exe has a file description; a missing file falls back to its file name.

@@ -14,6 +14,7 @@ mod engine;
 mod glyphs;
 mod i18n;
 mod icons;
+mod menu_theme;
 mod notify;
 mod process;
 mod sign_in;
