@@ -53,6 +53,12 @@ const BAR_HEIGHT: f32 = 10.0;
 /// Corner radius of the memory bar, in points.
 const BAR_RADIUS: u8 = 5;
 
+/// Tallest the picker's list gets, in points.
+const PICKER_MAX_LIST: f32 = 420.0;
+
+/// Smallest height of the picker's list, in points.
+const PICKER_MIN_LIST: f32 = 120.0;
+
 /// Widest the picker gets, in points.
 const PICKER_WIDTH: f32 = 600.0;
 
@@ -556,13 +562,18 @@ impl GameFocusApp {
             ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui: &mut Ui| {
                 icon_image(ui, icon.as_ref(), &app.name);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                    if hovered {
-                        let remove: egui::Response = ui
-                            .add(egui::Button::new(RichText::new("×").size(16.0).color(theme::MUTED)).frame(false))
-                            .on_hover_text(self.text(Text::RemoveHint));
-                        if remove.clicked() {
-                            self.remove(app.id);
-                        }
+                    // The remove button keeps its place while hidden, so the row neither grows nor shifts on hover.
+                    let cross: egui::Button<'_> =
+                        egui::Button::new(RichText::new("×").size(15.0).color(theme::MUTED)).frame(false);
+                    let remove: egui::Response = ui
+                        .scope(|ui: &mut Ui| {
+                            ui.spacing_mut().button_padding = Vec2::new(4.0, 0.0);
+                            ui.add_visible(hovered, cross)
+                        })
+                        .inner
+                        .on_hover_text(self.text(Text::RemoveHint));
+                    if remove.clicked() {
+                        self.remove(app.id);
                     }
                     if app.kind == AppKind::Game && self.status.memory_of(app.id).is_none() {
                         let play: egui::Button<'_> =
@@ -669,7 +680,7 @@ impl GameFocusApp {
         };
         let screen: egui::Rect = ctx.content_rect();
         let width: f32 = PICKER_WIDTH.min(screen.width() - 80.0).max(200.0);
-        let list_height: f32 = (screen.height() - 260.0).max(120.0);
+        let list_height: f32 = (screen.height() - 260.0).clamp(PICKER_MIN_LIST, PICKER_MAX_LIST);
         let mut picked: Option<usize> = None;
         let mut close: bool = false;
         let response: egui::ModalResponse<()> =
