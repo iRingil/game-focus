@@ -19,6 +19,7 @@ mod process;
 mod sign_in;
 mod single_instance;
 mod store;
+mod taskbar;
 mod theme;
 mod tray;
 mod ui;

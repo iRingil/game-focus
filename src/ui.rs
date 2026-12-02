@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -25,6 +26,7 @@ use crate::icons::exe_icon;
 use crate::process::ExeGroup;
 use crate::sign_in::SignInTask;
 use crate::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS, Settings, Store};
+use crate::taskbar::TaskbarTheme;
 use crate::theme::{self, ThemeChoice};
 use crate::tray::{Tray, TrayCommand, TrayLook};
 use crate::watcher::Mode;
@@ -168,6 +170,10 @@ pub(crate) struct GameFocusApp {
     hovered: Option<RowKey>,
     /// A Browse button was clicked: the list whose exe file dialog opens after this frame's drawing.
     browse_for: Option<AppKind>,
+    /// The taskbar's theme, which the tray icon's colors follow.
+    taskbar: TaskbarTheme,
+    /// Changes of the taskbar's theme, sent by its watching thread.
+    taskbar_changes: Receiver<TaskbarTheme>,
 }
 
 /// What [`GameFocusApp::new`] needs.
@@ -195,6 +201,14 @@ impl GameFocusApp {
         if parts.in_tray && parts.tray.is_some() {
             hide_after_first_frame(ctx, Arc::clone(&drawn));
         }
+        // The taskbar's theme changes rarely; a thread sleeps until it does and wakes the window then.
+        let (taskbar_sender, taskbar_changes): (Sender<TaskbarTheme>, Receiver<TaskbarTheme>) = mpsc::channel();
+        let taskbar_ctx: egui::Context = ctx.clone();
+        TaskbarTheme::watch(move |theme: TaskbarTheme| {
+            if taskbar_sender.send(theme).is_ok() {
+                taskbar_ctx.request_repaint();
+            }
+        });
         let side: usize = EMBLEM_PIXELS as usize;
         let emblem: egui::ColorImage =
             egui::ColorImage::from_rgba_unmultiplied([side, side], &art::emblem(EMBLEM_PIXELS, art::BRAND));
@@ -215,6 +229,8 @@ impl GameFocusApp {
             emblem: ctx.load_texture("emblem", emblem, egui::TextureOptions::LINEAR),
             hovered: None,
             browse_for: None,
+            taskbar: TaskbarTheme::current(),
+            taskbar_changes,
         }
     }
 
@@ -1107,10 +1123,13 @@ impl eframe::App for GameFocusApp {
             self.status = status;
         }
         self.handle_tray(ctx);
+        if let Some(taskbar) = self.taskbar_changes.try_iter().last() {
+            self.taskbar = taskbar;
+        }
         let look: TrayLook = self.tray_look();
         let tooltip: String = format!("{APP_NAME}: {}", self.status_text(Instant::now()));
         if let Some(tray) = &mut self.tray {
-            tray.show(look, &tooltip);
+            tray.show(look, self.taskbar, &tooltip);
         }
         // The close button hides the window to the tray when set so, unless the tray's Exit asked to quit or there is
         // no tray to bring it back.
