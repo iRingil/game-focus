@@ -1,0 +1,228 @@
+//! The picker of running apps (heaviest first, with search) and the exe file dialog.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{self, Align, Layout, Margin, Rect, RichText, Sense, TextureHandle, Ui, Vec2};
+
+use super::lists::{RowKey, icon_image, row_frame};
+use super::{GameFocusApp, dialog_frame};
+use crate::engine::apps::{App, AppKind, CaptureError, NewApp, display_name};
+use crate::i18n::Text;
+use crate::system::autostart::{AutostartEntry, same_file};
+use crate::system::process::ExeGroup;
+use crate::ui::glyphs::{self, Glyph, Tone};
+use crate::ui::theme;
+
+/// Tallest the picker's list gets, in points.
+const PICKER_MAX_LIST: f32 = 420.0;
+
+/// Smallest height of the picker's list, in points.
+const PICKER_MIN_LIST: f32 = 120.0;
+
+/// Widest the picker gets, in points.
+const PICKER_WIDTH: f32 = 600.0;
+
+/// A running app offered in the picker.
+#[derive(Debug, Clone)]
+pub(super) struct Candidate {
+    /// Its processes.
+    group: ExeGroup,
+    /// Its name.
+    name: String,
+    /// The memory it holds, in bytes.
+    bytes: u64,
+}
+
+/// The picker of running apps, open for one list.
+#[derive(Debug)]
+pub(super) struct Picker {
+    /// The list the picked apps go into.
+    kind: AppKind,
+    /// The running apps not in any list yet, heaviest first.
+    candidates: Vec<Candidate>,
+    /// The search text.
+    search: String,
+    /// The autostart entries, read once when the picker opened.
+    autostart: Vec<AutostartEntry>,
+    /// Whether the search field got the focus already.
+    focused: bool,
+}
+
+/// Whether `path` lies in the folder `folder` (ignoring case).
+fn is_under(path: &Path, folder: Option<&Path>) -> bool {
+    folder.is_some_and(|folder: &Path| {
+        let folder: String = folder.to_string_lossy().to_lowercase();
+        path.to_string_lossy().to_lowercase().starts_with(&format!("{}\\", folder.trim_end_matches('\\')))
+    })
+}
+
+impl GameFocusApp {
+    /// Opens the picker of running apps for the list `kind`.
+    pub(super) fn open_picker(&mut self, kind: AppKind) {
+        let own_exe: Option<PathBuf> = std::env::current_exe().ok();
+        let windows: Option<PathBuf> = std::env::var_os("SystemRoot").map(PathBuf::from);
+        let groups: Vec<ExeGroup> = ExeGroup::running_in_own_session().unwrap_or_default();
+        let mut candidates: Vec<Candidate> = groups
+            .into_iter()
+            .filter(|group: &ExeGroup| !is_under(&group.exe_path, windows.as_deref()))
+            .filter(|group: &ExeGroup| own_exe.as_deref().is_none_or(|own: &Path| !same_file(own, &group.exe_path)))
+            .filter(|group: &ExeGroup| !self.apps.iter().any(|app: &App| same_file(&app.exe_path, &group.exe_path)))
+            .map(|group: ExeGroup| Candidate {
+                name: display_name(&group.exe_path),
+                bytes: group.private_bytes(),
+                group,
+            })
+            .collect();
+        candidates.sort_by_key(|candidate: &Candidate| std::cmp::Reverse(candidate.bytes));
+        self.picker = Some(Picker {
+            kind,
+            candidates,
+            search: String::new(),
+            autostart: AutostartEntry::list_all(),
+            focused: false,
+        });
+    }
+
+    /// Adds an app of the list `kind` chosen by its exe file, in a dialog owned by the window `frame` (so it stays
+    /// above it; the window waits while it is open).
+    pub(super) fn choose_file(&mut self, kind: AppKind, frame: &eframe::Frame) {
+        let picked: Option<PathBuf> = rfd::FileDialog::new().set_parent(frame).add_filter("exe", &["exe"]).pick_file();
+        if let Some(exe) = picked {
+            if self.apps.iter().any(|app: &App| same_file(&app.exe_path, &exe)) {
+                return;
+            }
+            let new: NewApp = NewApp::from_file(kind, &exe, &AutostartEntry::list_all());
+            self.add(&new);
+        }
+    }
+
+    /// The picker of running apps, while open.
+    pub(super) fn picker_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut picker) = self.picker.take() else { return };
+        let title: Text = match picker.kind {
+            AppKind::Background => Text::PickBackground,
+            AppKind::Game => Text::PickGame,
+        };
+        let screen: Rect = ctx.content_rect();
+        let width: f32 = PICKER_WIDTH.min(screen.width() - 80.0).max(200.0);
+        let list_height: f32 = (screen.height() - 260.0).clamp(PICKER_MIN_LIST, PICKER_MAX_LIST);
+        let mut picked: Option<usize> = None;
+        let mut close: bool = false;
+        let response: egui::ModalResponse<()> = egui::Modal::new(egui::Id::unique("picker"))
+            .frame(dialog_frame(theme::palette(ctx)))
+            .show(ctx, |ui: &mut Ui| {
+                ui.set_width(width);
+                ui.label(RichText::new(self.text(title)).font(theme::strong(19.0)));
+                ui.label(RichText::new(self.text(Text::PickerHint)).color(theme::palette(ui.ctx()).muted));
+                ui.add_space(10.0);
+                let search: egui::Response = ui.add(
+                    egui::TextEdit::singleline(&mut picker.search)
+                        .hint_text(self.text(Text::Search))
+                        .desired_width(f32::INFINITY)
+                        .margin(Margin::symmetric(10, 7)),
+                );
+                if !std::mem::replace(&mut picker.focused, true) {
+                    search.request_focus();
+                }
+                ui.add_space(10.0);
+                let needle: String = picker.search.to_lowercase();
+                let shown: Vec<usize> = picker
+                    .candidates
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, candidate)| {
+                        needle.is_empty()
+                            || candidate.name.to_lowercase().contains(&needle)
+                            || candidate.group.exe_path.to_string_lossy().to_lowercase().contains(&needle)
+                    })
+                    .map(|(index, _)| index)
+                    .collect();
+                egui::ScrollArea::vertical()
+                    .min_scrolled_height(list_height)
+                    .max_height(list_height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui: &mut Ui| {
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        if shown.is_empty() {
+                            ui.label(
+                                RichText::new(self.text(Text::NothingFound)).color(theme::palette(ui.ctx()).muted),
+                            );
+                        }
+                        for index in shown {
+                            let Some(candidate) = picker.candidates.get(index).cloned() else { continue };
+                            if self.candidate_row(ui, index, &candidate) {
+                                picked = Some(index);
+                            }
+                        }
+                    });
+                ui.add_space(12.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
+                    if glyphs::button(ui, Glyph::Cross, self.text(Text::Close), Tone::Normal).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        if response.should_close() {
+            close = true;
+        }
+        if let Some(index) = picked
+            && index < picker.candidates.len()
+        {
+            let candidate: Candidate = picker.candidates.remove(index);
+            let added: Result<NewApp, CaptureError> =
+                NewApp::from_running(picker.kind, &candidate.group, &picker.autostart);
+            // One game is picked at a time; background apps are picked one after another.
+            if picker.kind == AppKind::Game {
+                close = true;
+            }
+            match added {
+                Ok(app) => {
+                    self.add(&app);
+                    // Ready for the next one: the search starts over, with the focus in it.
+                    picker.search.clear();
+                    picker.focused = false;
+                }
+                Err(error) => self.problem = Some(format!("{}: {error}", candidate.name)),
+            }
+        }
+        if !close {
+            self.picker = Some(picker);
+        }
+    }
+
+    /// One row of the picker: icon, name, path, memory; the whole row adds the app. Returns whether it was clicked.
+    fn candidate_row(&mut self, ui: &mut Ui, index: usize, candidate: &Candidate) -> bool {
+        let key: RowKey = RowKey::Candidate(index);
+        let hovered: bool = self.hovered == Some(key);
+        let icon: Option<TextureHandle> = self.icon(ui.ctx(), &candidate.group.exe_path);
+        let response: egui::InnerResponse<()> = row_frame(theme::palette(ui.ctx()), hovered).show(ui, |ui: &mut Ui| {
+            ui.horizontal(|ui: &mut Ui| {
+                icon_image(ui, icon.as_ref(), &candidate.name);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
+                    // A plus at the right end while hovered: the row adds the app.
+                    let (slot, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                    if hovered {
+                        glyphs::paint(ui.painter(), slot.center(), Glyph::Plus, theme::palette(ui.ctx()).lime);
+                    }
+                    ui.label(RichText::new(self.size_text(candidate.bytes)).font(theme::display(15.5)));
+                    ui.with_layout(Layout::top_down(Align::Min), |ui: &mut Ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add(egui::Label::new(RichText::new(&candidate.name).font(theme::strong(14.5))).truncate());
+                        let path: String = candidate.group.exe_path.display().to_string();
+                        ui.add(
+                            egui::Label::new(RichText::new(path).small().color(theme::palette(ui.ctx()).muted))
+                                .truncate(),
+                        );
+                    });
+                });
+            });
+        });
+        let rect: Rect = response.response.rect;
+        self.track_hover(ui, key, rect);
+        let clicked: bool = ui.interact(rect, ui.scope_id().with(("candidate", index)), Sense::click()).clicked();
+        if hovered {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        clicked
+    }
+}
