@@ -12,11 +12,13 @@ mod com;
 mod control;
 mod engine;
 mod i18n;
+mod icons;
 mod notify;
 mod process;
 mod sign_in;
 mod single_instance;
 mod store;
+mod theme;
 mod tray;
 mod ui;
 mod watcher;
@@ -35,7 +37,7 @@ use crate::ui::{AppParts, GameFocusApp};
 pub(crate) const APP_NAME: &str = "GameFocus";
 
 /// Inner size of the window, logical points.
-const WINDOW_SIZE: [f32; 2] = [820.0, 560.0];
+const WINDOW_SIZE: [f32; 2] = [860.0, 680.0];
 
 /// Smallest inner size of the window, logical points.
 const MIN_WINDOW_SIZE: [f32; 2] = [640.0, 420.0];

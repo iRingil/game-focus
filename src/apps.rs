@@ -102,17 +102,24 @@ pub(crate) enum CaptureError {
     Launch(#[from] StartError),
 }
 
-/// The name of the exe `path` as users know it: its file description ("Telegram Desktop"), else its file name without
-/// `.exe`.
+/// The name of the exe `path` as users know it: the shorter of its product name and file description ("Rainmeter",
+/// not "Rainmeter desktop customization tool"), else its file name without `.exe`.
 pub(crate) fn display_name(path: &Path) -> String {
-    file_description(path).unwrap_or_else(|| {
+    let names: [Option<String>; 2] = version_strings(path, ["ProductName", "FileDescription"]);
+    names.into_iter().flatten().min_by_key(|name: &String| name.chars().count()).unwrap_or_else(|| {
         path.file_stem()
             .map_or_else(|| path.display().to_string(), |stem: &std::ffi::OsStr| stem.to_string_lossy().into_owned())
     })
 }
 
-/// The `FileDescription` of the exe's version information, in its first language, when it has a non-empty one.
-fn file_description(path: &Path) -> Option<String> {
+/// The values `keys` of the exe's version information, in its first language; `None` for a missing or empty one.
+fn version_strings<const N: usize>(path: &Path, keys: [&str; N]) -> [Option<String>; N] {
+    let Some(data) = version_info(path) else { return std::array::from_fn(|_| None) };
+    keys.map(|key: &str| version_string(&data, key))
+}
+
+/// The version information block of the exe `path`, if it has one.
+fn version_info(path: &Path) -> Option<Vec<u8>> {
     let file: HSTRING = HSTRING::from(path.as_os_str());
     // SAFETY: a NUL-terminated path; the handle out-parameter is optional.
     let size: u32 = unsafe { GetFileVersionInfoSizeW(&file, None) };
@@ -122,12 +129,17 @@ fn file_description(path: &Path) -> Option<String> {
     let mut data: Vec<u8> = vec![0; size as usize];
     // SAFETY: `data` holds `size` bytes.
     unsafe { GetFileVersionInfoW(&file, None, size, data.as_mut_ptr().cast()) }.ok()?;
+    Some(data)
+}
+
+/// The string `key` of the version information `data`, in its first language; `None` when missing or empty.
+fn version_string(data: &[u8], key: &str) -> Option<String> {
     // 1. The first language and code page of the string tables.
-    let translation: &[u8] = query_value(&data, r"\VarFileInfo\Translation")?;
+    let translation: &[u8] = query_value(data, r"\VarFileInfo\Translation")?;
     let [l0, l1, c0, c1, ..] = *translation else { return None };
     let (language, code_page): (u16, u16) = (u16::from_le_bytes([l0, l1]), u16::from_le_bytes([c0, c1]));
-    // 2. The description in that table.
-    let text: &[u8] = query_value(&data, &format!(r"\StringFileInfo\{language:04x}{code_page:04x}\FileDescription"))?;
+    // 2. The string in that table.
+    let text: &[u8] = query_value(data, &format!(r"\StringFileInfo\{language:04x}{code_page:04x}\{key}"))?;
     let units: Vec<u16> = text.as_chunks::<2>().0.iter().map(|pair: &[u8; 2]| u16::from_le_bytes(*pair)).collect();
     let end: usize = units.iter().position(|&unit: &u16| unit == 0).unwrap_or(units.len());
     let description: String = String::from_utf16_lossy(units.get(..end)?).trim().to_owned();

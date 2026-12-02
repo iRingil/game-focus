@@ -13,7 +13,7 @@ use crate::autostart::{AutostartEntry, file_key};
 use crate::control::{self, CloseOutcome, Launch};
 use crate::i18n::{Language, Text, fill};
 use crate::notify::Notifier;
-use crate::process::{ExeGroup, LaunchInfo, ProcessError};
+use crate::process::{ExeGroup, LaunchInfo, MemoryUse, ProcessError};
 use crate::store::{ClosedApp, Store};
 use crate::watcher::{Mode, Phase, Step, Watcher};
 
@@ -58,8 +58,8 @@ pub(crate) enum Busy {
 /// The state shown in the window and the tray.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Status {
-    /// The apps of both lists running now.
-    pub(crate) running: Vec<AppId>,
+    /// The apps of both lists running now, with the memory each holds (private bytes).
+    pub(crate) running: Vec<(AppId, u64)>,
     /// The apps closed by GameFocus and not started again yet.
     pub(crate) closed: Vec<AppId>,
     /// The game seen running (Auto mode).
@@ -68,6 +68,17 @@ pub(crate) struct Status {
     pub(crate) restore_at: Option<Instant>,
     /// What the worker is doing right now.
     pub(crate) busy: Option<Busy>,
+    /// The computer's memory use.
+    pub(crate) memory: MemoryUse,
+    /// The memory the closed apps held when they were closed, in bytes (0 when not known).
+    pub(crate) freed: u64,
+}
+
+impl Status {
+    /// The memory the app `id` holds, if it runs.
+    pub(crate) fn memory_of(&self, id: AppId) -> Option<u64> {
+        self.running.iter().find(|(running, _)| *running == id).map(|(_, bytes)| *bytes)
+    }
 }
 
 /// The window's handle on the worker.
@@ -167,6 +178,8 @@ struct Worker {
     wake: Box<dyn Fn() + Send>,
     /// The last status reported.
     reported: Option<Status>,
+    /// The memory each closed app held when GameFocus closed it, in bytes (not known after a restart of GameFocus).
+    freed: HashMap<AppId, u64>,
 }
 
 /// What identifies a file across its names (hard links): its volume serial number and file index.
@@ -187,6 +200,7 @@ impl Worker {
             outbox,
             wake,
             reported: None,
+            freed: HashMap::new(),
         };
         worker.set_mode(setup.mode);
         worker
@@ -252,11 +266,11 @@ impl Worker {
     /// Looks at the running processes, lets Auto mode decide, and reports the status.
     fn check(&mut self) {
         let groups: Vec<ExeGroup> = self.running_groups();
-        let running: Vec<AppId> = self.running_apps(&groups);
+        let running: Vec<(AppId, u64)> = self.running_apps(&groups);
         let game: Option<AppId> = self
             .apps
             .iter()
-            .find(|app: &&App| app.kind == AppKind::Game && running.contains(&app.id))
+            .find(|app: &&App| app.kind == AppKind::Game && running.iter().any(|(id, _)| *id == app.id))
             .map(|app: &App| app.id);
         let step: Option<Step> =
             self.watcher.as_mut().and_then(|watcher: &mut Watcher| watcher.update(game, Instant::now()));
@@ -274,12 +288,11 @@ impl Worker {
             .unwrap_or_default()
     }
 
-    /// The ids of the listed apps that have a group in `groups`.
-    fn running_apps(&mut self, groups: &[ExeGroup]) -> Vec<AppId> {
+    /// The listed apps that have a group in `groups`, with the memory each holds.
+    fn running_apps(&mut self, groups: &[ExeGroup]) -> Vec<(AppId, u64)> {
         let apps: Vec<(AppId, PathBuf)> = self.apps.iter().map(|app: &App| (app.id, app.exe_path.clone())).collect();
         apps.into_iter()
-            .filter(|(_, exe)| groups.iter().any(|group: &ExeGroup| self.is_same_exe(&group.exe_path, exe)))
-            .map(|(id, _)| id)
+            .filter_map(|(id, exe)| self.group_of(groups, &exe).map(|group: &ExeGroup| (id, group.private_bytes())))
             .collect()
     }
 
@@ -328,6 +341,8 @@ impl Worker {
                 .ok()
                 .and_then(|info: LaunchInfo| Launch::choose(&info, &autostart).ok())
                 .unwrap_or_else(|| app.launch.clone());
+            // What closing it frees, shown while it is closed.
+            self.freed.insert(app.id, group.private_bytes());
             targets.push((app, group, launch));
         }
         // 2. Close them all at once.
@@ -396,6 +411,9 @@ impl Worker {
             }
         }
         let ids: Vec<AppId> = launches.iter().map(|entry: &ClosedApp| entry.app_id).collect();
+        for id in &ids {
+            self.freed.remove(id);
+        }
         if let Err(error) = self.store.remove_closed(&ids) {
             log::error!("cannot forget the closed apps: {error}");
         }
@@ -422,19 +440,19 @@ impl Worker {
     /// Reports the status after closing or starting, from a fresh look at the processes.
     fn report_after_action(&mut self) {
         let groups: Vec<ExeGroup> = self.running_groups();
-        let running: Vec<AppId> = self.running_apps(&groups);
+        let running: Vec<(AppId, u64)> = self.running_apps(&groups);
         self.report(running, None);
     }
 
     /// Reports that the worker is busy with `busy`.
     fn report_busy(&mut self, busy: Busy) {
-        let running: Vec<AppId> =
+        let running: Vec<(AppId, u64)> =
             self.reported.as_ref().map(|status: &Status| status.running.clone()).unwrap_or_default();
         self.report(running, Some(busy));
     }
 
     /// Sends the status to the window when it changed.
-    fn report(&mut self, running: Vec<AppId>, busy: Option<Busy>) {
+    fn report(&mut self, running: Vec<(AppId, u64)>, busy: Option<Busy>) {
         let (game, restore_at): (Option<AppId>, Option<Instant>) = match self.watcher.as_ref() {
             Some(watcher) => match watcher.phase() {
                 Phase::Playing { game } => (Some(game), None),
@@ -444,7 +462,14 @@ impl Worker {
             None => (None, None),
         };
         let closed: Vec<AppId> = self.closed().iter().map(|entry: &ClosedApp| entry.app_id).collect();
-        let status: Status = Status { running, closed, game, restore_at, busy };
+        let memory: MemoryUse = MemoryUse::now()
+            .inspect_err(|error: &ProcessError| log::warn!("cannot read the memory use: {error}"))
+            .unwrap_or_default();
+        let freed: u64 = closed
+            .iter()
+            .filter_map(|id: &AppId| self.freed.get(id))
+            .fold(0, |sum: u64, bytes: &u64| sum.saturating_add(*bytes));
+        let status: Status = Status { running, closed, game, restore_at, busy, memory, freed };
         if self.reported.as_ref() != Some(&status) {
             self.reported = Some(status.clone());
             if self.outbox.send(status).is_ok() {

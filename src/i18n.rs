@@ -50,6 +50,14 @@ impl Language {
         }
     }
 
+    /// The mark between the whole and the decimal part of a number.
+    pub(crate) fn decimal_mark(self) -> &'static str {
+        match self {
+            Self::English => ".",
+            Self::Russian => ",",
+        }
+    }
+
     /// The text `text` in this language; `{0}`, `{1}` mark the places of values ([`fill`]).
     pub(crate) fn text(self, text: Text) -> &'static str {
         let (english, russian): (&'static str, &'static str) = text.both();
@@ -63,8 +71,6 @@ impl Language {
 /// A text of the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Text {
-    /// Mode switch label.
-    Mode,
     /// Auto mode.
     ModeAuto,
     /// Manual mode.
@@ -85,12 +91,8 @@ pub(crate) enum Text {
     AddRunning,
     /// Button: add a game by its exe file.
     ChooseExe,
-    /// Button: remove from the list.
-    Remove,
     /// Button: start a game.
     Play,
-    /// An app of the list runs.
-    Running,
     /// An app of the list was closed by GameFocus.
     ClosedByUs,
     /// The background list is empty.
@@ -127,8 +129,6 @@ pub(crate) enum Text {
     Search,
     /// The picker found nothing.
     NothingFound,
-    /// Button: add the picked app.
-    Add,
     /// Button: close a dialog.
     Close,
     /// Tray menu: open the window.
@@ -141,63 +141,97 @@ pub(crate) enum Text {
     NotStarted,
     /// A problem: {0} what went wrong.
     Problem,
+    /// Memory line: {0} in use of {1} in all.
+    MemoryInUse,
+    /// Memory line: the listed background apps hold {0}.
+    HeldByApps,
+    /// Memory line: closing the background apps freed {0}.
+    Freed,
+    /// An app of the list does not run.
+    NotRunning,
+    /// Unit: gigabytes.
+    Gigabytes,
+    /// Unit: megabytes.
+    Megabytes,
+    /// Unit after the restore delay: seconds.
+    Seconds,
+    /// Picker: how to add, and what is not shown.
+    PickerHint,
+    /// Tooltip of the remove button.
+    RemoveHint,
+    /// What starting with Windows does.
+    StartWithWindowsHint,
+    /// Button: dismiss a problem.
+    Dismiss,
 }
 
 impl Text {
     /// The text in English and in Russian.
     fn both(self) -> (&'static str, &'static str) {
         match self {
-            Self::Mode => ("Mode", "Режим"),
             Self::ModeAuto => ("Auto", "Авто"),
             Self::ModeManual => ("Manual", "Вручную"),
             Self::ModeAutoHint => (
-                "Closes the background apps while a game from the list runs, and starts them again after it.",
-                "Закрывает фоновые программы, пока запущена игра из списка, и запускает их снова после неё.",
+                "Background apps close when a game from the list starts, and come back after it.",
+                "Фоновые программы закрываются, когда запускается игра из списка, и возвращаются после неё.",
             ),
-            Self::ModeManualHint => (
-                "The background apps are closed and started with the buttons.",
-                "Фоновые программы закрываются и запускаются кнопками.",
-            ),
+            Self::ModeManualHint => {
+                ("Close and start the background apps yourself.", "Закрывайте и запускайте фоновые программы сами.")
+            }
             Self::CloseAll => ("Close all", "Закрыть все"),
             Self::StartAll => ("Start all", "Запустить все"),
             Self::BackgroundApps => ("Background apps", "Фоновые программы"),
             Self::Games => ("Games", "Игры"),
-            Self::AddRunning => ("Add running…", "Добавить запущенную…"),
-            Self::ChooseExe => ("Choose exe…", "Выбрать exe…"),
-            Self::Remove => ("Remove", "Убрать"),
+            Self::AddRunning => ("Add…", "Добавить…"),
+            Self::ChooseExe => ("Browse…", "Обзор…"),
             Self::Play => ("Play", "Играть"),
-            Self::Running => ("running", "запущена"),
             Self::ClosedByUs => ("closed", "закрыта"),
             Self::NoBackgroundApps => (
-                "No background apps yet. Add the ones to close while you play.",
-                "Фоновых программ пока нет. Добавьте те, что закрывать во время игры.",
+                "Add the apps to close while you play: messengers, sync clients, monitors.",
+                "Добавьте программы, которые закрывать во время игры: мессенджеры, синхронизацию, мониторинг.",
             ),
             Self::NoGames => (
-                "No games yet. Add a running game, or choose its exe.",
-                "Игр пока нет. Добавьте запущенную игру или выберите её exe.",
+                "Add a game while it runs, or find its exe with Browse.",
+                "Добавьте игру, пока она запущена, или найдите её exe через «Обзор».",
             ),
             Self::StatusWatching => ("Waiting for a game", "Жду запуска игры"),
             Self::StatusPlaying => ("{0} is running, {1} apps closed", "Запущена {0}, закрыто программ: {1}"),
             Self::StatusRestoring => ("The apps start again in {0} s", "Программы запустятся через {0} с"),
-            Self::StatusManual => ("Background apps as you left them", "Фоновые программы как есть"),
+            Self::StatusManual => ("Background apps are running", "Фоновые программы работают"),
             Self::StatusClosed => ("{0} apps closed", "Закрыто программ: {0}"),
             Self::StatusClosing => ("Closing the apps…", "Закрываю программы…"),
             Self::StatusStarting => ("Starting the apps…", "Запускаю программы…"),
             Self::Settings => ("Settings", "Настройки"),
-            Self::RestoreDelay => ("Start the apps after the game in, s", "Запускать программы после игры через, с"),
+            Self::RestoreDelay => ("Bring the apps back after a game in", "Возвращать программы после игры через"),
             Self::Language => ("Language", "Язык"),
             Self::StartWithWindows => ("Start with Windows", "Запускать вместе с Windows"),
             Self::PickBackground => ("Add background apps", "Добавить фоновые программы"),
             Self::PickGame => ("Add a game", "Добавить игру"),
             Self::Search => ("Search", "Поиск"),
             Self::NothingFound => ("Nothing found", "Ничего не найдено"),
-            Self::Add => ("Add", "Добавить"),
             Self::Close => ("Close", "Закрыть"),
             Self::TrayOpen => ("Open GameFocus", "Открыть GameFocus"),
             Self::TrayExit => ("Exit", "Выход"),
             Self::NotClosed => ("Not closed: {0}", "Не закрылись: {0}"),
             Self::NotStarted => ("Not started: {0}", "Не запустились: {0}"),
-            Self::Problem => ("Problem: {0}", "Ошибка: {0}"),
+            Self::Problem => ("{0}", "{0}"),
+            Self::MemoryInUse => ("{0} of {1} in use", "Занято {0} из {1}"),
+            Self::HeldByApps => ("Background apps hold {0}", "Фоновые программы занимают {0}"),
+            Self::Freed => ("{0} freed", "Освобождено {0}"),
+            Self::NotRunning => ("not running", "не запущена"),
+            Self::Gigabytes => ("GB", "ГБ"),
+            Self::Megabytes => ("MB", "МБ"),
+            Self::Seconds => ("s", "с"),
+            Self::PickerHint => (
+                "Click an app to add it. Apps of Windows itself are not listed.",
+                "Нажмите на программу, чтобы добавить её. Программы самой Windows не показаны.",
+            ),
+            Self::RemoveHint => ("Remove from the list", "Убрать из списка"),
+            Self::StartWithWindowsHint => (
+                "Starts hidden in the tray, with administrator rights, without asking.",
+                "Запускается скрытой в трее, с правами администратора, без запроса.",
+            ),
+            Self::Dismiss => ("Dismiss", "Скрыть"),
         }
     }
 }
@@ -224,8 +258,16 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 5] =
-            [Text::StatusPlaying, Text::StatusRestoring, Text::StatusClosed, Text::NotClosed, Text::NotStarted];
+        let texts: [Text; 8] = [
+            Text::StatusPlaying,
+            Text::StatusRestoring,
+            Text::StatusClosed,
+            Text::NotClosed,
+            Text::NotStarted,
+            Text::MemoryInUse,
+            Text::HeldByApps,
+            Text::Freed,
+        ];
         for text in texts {
             for place in ["{0}", "{1}"] {
                 assert_eq!(
