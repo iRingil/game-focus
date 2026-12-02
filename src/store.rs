@@ -219,6 +219,16 @@ impl Store {
         })
     }
 
+    /// Gives the app `id` the name `name`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn rename_app(&self, id: AppId, name: &str) -> Result<(), StoreError> {
+        self.connection.execute("UPDATE apps SET name = ?1 WHERE id = ?2", rusqlite::params![name, id.0])?;
+        Ok(())
+    }
+
     /// Removes the app `id` from its list (and from the closed apps).
     ///
     /// # Errors

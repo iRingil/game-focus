@@ -30,6 +30,8 @@ pub(crate) enum Glyph {
     Cross,
     /// An `i` in a circle: more about a setting.
     Info,
+    /// A pencil: rename.
+    Pencil,
 }
 
 /// The look of a button.
@@ -79,6 +81,13 @@ pub(crate) fn paint(painter: &egui::Painter, center: Pos2, glyph: Glyph, color: 
         Glyph::Cross => {
             painter.line_segment([pos2(c.x - 4.0, c.y - 4.0), pos2(c.x + 4.0, c.y + 4.0)], line);
             painter.line_segment([pos2(c.x - 4.0, c.y + 4.0), pos2(c.x + 4.0, c.y - 4.0)], line);
+        }
+        Glyph::Pencil => {
+            // The body from the tip (bottom left) to the end (top right), the tip as a small wedge.
+            painter.line_segment([pos2(c.x - 2.5, c.y + 2.5), pos2(c.x + 4.0, c.y - 4.0)], Stroke::new(2.6, color));
+            let tip: Vec<Pos2> =
+                vec![pos2(c.x - 5.5, c.y + 5.5), pos2(c.x - 4.2, c.y + 1.6), pos2(c.x - 1.6, c.y + 4.2)];
+            painter.add(egui::Shape::convex_polygon(tip, color, Stroke::NONE));
         }
         Glyph::Info => {
             painter.circle_stroke(c, 7.0, Stroke::new(1.4, color));

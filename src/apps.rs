@@ -102,14 +102,71 @@ pub(crate) enum CaptureError {
     Launch(#[from] StartError),
 }
 
-/// The name of the exe `path` as users know it: the shorter of its product name and file description ("Rainmeter",
-/// not "Rainmeter desktop customization tool"), else its file name without `.exe`.
+/// The registry keys listing installed programs ("Apps & features"), with their names and folders.
+const UNINSTALL_KEYS: [(&windows_registry::Key, &str); 3] = [
+    (windows_registry::LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+    (windows_registry::LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+    (windows_registry::CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+];
+
+/// The name of the exe `path` as users know it:
+/// 1. the shorter of its product name and file description ("Rainmeter", not "Rainmeter desktop customization
+///    tool"), unless they are only its file name ("bg3.exe");
+/// 2. else the name of the installed program whose folder holds it (Steam, GOG and most installers register one:
+///    "Baldur's Gate 3");
+/// 3. else its file name without `.exe`.
 pub(crate) fn display_name(path: &Path) -> String {
+    let stem: String = path
+        .file_stem()
+        .map_or_else(|| path.display().to_string(), |stem: &std::ffi::OsStr| stem.to_string_lossy().into_owned());
     let names: [Option<String>; 2] = version_strings(path, ["ProductName", "FileDescription"]);
-    names.into_iter().flatten().min_by_key(|name: &String| name.chars().count()).unwrap_or_else(|| {
-        path.file_stem()
-            .map_or_else(|| path.display().to_string(), |stem: &std::ffi::OsStr| stem.to_string_lossy().into_owned())
-    })
+    names
+        .into_iter()
+        .flatten()
+        .filter(|name: &String| !is_file_name(name, &stem))
+        .min_by_key(|name: &String| name.chars().count())
+        .or_else(|| installed_name(path, &installed_programs()))
+        .unwrap_or(stem)
+}
+
+/// Whether `name` is just a file name (ends with `.exe`, or is the exe's file name `stem`), not a real name.
+fn is_file_name(name: &str, stem: &str) -> bool {
+    let name: String = name.to_lowercase();
+    name.ends_with(".exe") || name == stem.to_lowercase()
+}
+
+/// The installed programs: (display name, install folder) of every entry that has both.
+fn installed_programs() -> Vec<(String, String)> {
+    let mut programs: Vec<(String, String)> = Vec::new();
+    for (root, path) in UNINSTALL_KEYS {
+        let Ok(list) = root.open(path) else { continue };
+        let Ok(names) = list.keys() else { continue };
+        for name in names {
+            let Ok(entry) = list.open(&name) else { continue };
+            let (Ok(display), Ok(folder)) = (entry.get_string("DisplayName"), entry.get_string("InstallLocation"))
+            else {
+                continue;
+            };
+            if !display.trim().is_empty() && !folder.trim().is_empty() {
+                programs.push((display.trim().to_owned(), folder.trim().trim_matches('"').to_owned()));
+            }
+        }
+    }
+    programs
+}
+
+/// The name of the installed program in `programs` whose folder holds the exe `path`: the deepest such folder, and
+/// of the entries for it (a game and its DLCs share a folder) the shortest name.
+fn installed_name(path: &Path, programs: &[(String, String)]) -> Option<String> {
+    let exe: String = path.to_string_lossy().to_lowercase();
+    programs
+        .iter()
+        .filter_map(|(name, folder): &(String, String)| {
+            let folder: String = format!("{}\\", folder.to_lowercase().trim_end_matches('\\'));
+            exe.starts_with(&folder).then_some((folder.len(), name))
+        })
+        .min_by_key(|(depth, name): &(usize, &String)| (std::cmp::Reverse(*depth), name.chars().count()))
+        .map(|(_, name): (usize, &String)| name.clone())
 }
 
 /// The values `keys` of the exe's version information, in its first language; `None` for a missing or empty one.
@@ -179,6 +236,31 @@ mod tests {
             assert_eq!(AppKind::from_key(kind.key()), Some(kind));
         }
         assert_eq!(AppKind::from_key("other"), None);
+    }
+
+    /// A version name that is only the file name is not taken.
+    #[test]
+    fn file_names_are_not_names() {
+        assert!(is_file_name("bg3.exe", "bg3"));
+        assert!(is_file_name("BG3", "bg3"));
+        assert!(!is_file_name("Baldur's Gate 3", "bg3"));
+    }
+
+    /// The installed program whose folder holds the exe names it: the deepest folder, then the shortest name.
+    #[test]
+    fn installed_programs_name_their_exes() {
+        let programs: Vec<(String, String)> = vec![
+            (
+                String::from("Baldur's Gate 3 - Digital Deluxe Edition content"),
+                String::from(r"D:\Games\Baldurs Gate 3\"),
+            ),
+            (String::from("Baldur's Gate 3"), String::from(r"D:\Games\Baldurs Gate 3\")),
+            (String::from("Games"), String::from(r"D:\Games")),
+            (String::from("Other"), String::from(r"D:\Games\Baldurs Gate")),
+        ];
+        let exe: &Path = Path::new(r"D:\Games\Baldurs Gate 3\bin\bg3.exe");
+        assert_eq!(installed_name(exe, &programs), Some(String::from("Baldur's Gate 3")));
+        assert_eq!(installed_name(Path::new(r"C:\Tools\x.exe"), &programs), None);
     }
 
     /// A Windows exe has a file description; a missing file falls back to its file name.

@@ -172,6 +172,8 @@ pub(crate) struct GameFocusApp {
     browse_for: Option<AppKind>,
     /// The taskbar's theme, which the tray icon's colors follow.
     taskbar: TaskbarTheme,
+    /// The app being renamed and its name as edited so far.
+    renaming: Option<(AppId, String)>,
     /// Changes of the taskbar's theme, sent by its watching thread.
     taskbar_changes: Receiver<TaskbarTheme>,
 }
@@ -230,6 +232,7 @@ impl GameFocusApp {
             hovered: None,
             browse_for: None,
             taskbar: TaskbarTheme::current(),
+            renaming: None,
             taskbar_changes,
         }
     }
@@ -714,9 +717,7 @@ impl GameFocusApp {
             ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui: &mut Ui| {
                 icon_image(ui, icon.as_ref(), &app.name);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                    if remove_cross(ui, hovered).on_hover_text(self.text(Text::RemoveHint)).clicked() {
-                        self.remove(app.id);
-                    }
+                    // 1. Play, at the right edge, for a game that is not running.
                     let running: Option<u64> = self.status.memory_of(app.id);
                     if app.kind == AppKind::Game
                         && running.is_none()
@@ -724,6 +725,18 @@ impl GameFocusApp {
                     {
                         self.engine.send(Command::Play(app.id));
                     }
+                    // 2. Remove and rename, shown on hover, their places kept while hidden.
+                    if row_action(ui, hovered, Glyph::Cross, true).on_hover_text(self.text(Text::RemoveHint)).clicked()
+                    {
+                        self.remove(app.id);
+                    }
+                    let renaming: bool = self.renaming.as_ref().is_some_and(|(id, _)| *id == app.id);
+                    let pencil: egui::Response = row_action(ui, hovered && !renaming, Glyph::Pencil, false)
+                        .on_hover_text(self.text(Text::RenameHint));
+                    if pencil.clicked() {
+                        self.renaming = Some((app.id, app.name.clone()));
+                    }
+                    // 3. What the app does now.
                     if self.status.closed.contains(&app.id) {
                         chip(ui, self.text(Text::ClosedByUs), theme::palette(ui.ctx()).amber);
                     } else if let Some(bytes) = running {
@@ -733,17 +746,52 @@ impl GameFocusApp {
                             theme::palette(ui.ctx()).text
                         };
                         ui.label(RichText::new(self.size_text(bytes)).font(theme::display(15.5)).color(color));
-                    } else {
+                    } else if app.kind == AppKind::Background {
+                        // A game that doesn't run shows Play instead: the name gets the room.
                         ui.label(RichText::new(self.text(Text::NotRunning)).color(theme::palette(ui.ctx()).muted));
                     }
+                    // 4. The name, or its edit field while renaming.
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui: &mut Ui| {
-                        ui.add(egui::Label::new(RichText::new(&app.name).font(theme::strong(14.5))).truncate())
-                            .on_hover_text(app.exe_path.display().to_string());
+                        if renaming {
+                            self.rename_field(ui, app.id);
+                        } else {
+                            ui.add(egui::Label::new(RichText::new(&app.name).font(theme::strong(14.5))).truncate())
+                                .on_hover_text(app.exe_path.display().to_string());
+                        }
                     });
                 });
             });
         });
         self.track_hover(ui, key, response.response.rect);
+    }
+
+    /// The edit field of the name of the app `id` being renamed: Enter (or clicking elsewhere) saves a non-empty name,
+    /// Esc cancels.
+    fn rename_field(&mut self, ui: &mut Ui, id: AppId) {
+        let Some((_, text)) = &mut self.renaming else { return };
+        let field: egui::Response =
+            ui.add(egui::TextEdit::singleline(text).font(theme::strong(14.5)).desired_width(ui.available_width()));
+        if !field.has_focus() && !field.lost_focus() {
+            field.request_focus();
+        }
+        let cancelled: bool = ui.input(|input: &egui::InputState| input.key_pressed(egui::Key::Escape));
+        if cancelled {
+            self.renaming = None;
+        } else if field.lost_focus() {
+            let name: String = text.trim().to_owned();
+            self.renaming = None;
+            if !name.is_empty() {
+                match self.store.rename_app(id, &name) {
+                    Ok(()) => {
+                        if let Some(app) = self.apps.iter_mut().find(|app: &&mut App| app.id == id) {
+                            app.name = name;
+                        }
+                        self.engine.send(Command::Apps(self.apps.clone()));
+                    }
+                    Err(error) => self.problem = Some(error.to_string()),
+                }
+            }
+        }
     }
 
     /// Remembers whether the pointer is over the row `key` drawn in `rect`.
@@ -1044,17 +1092,19 @@ fn row_frame(palette: &theme::Palette, hovered: bool) -> Frame {
         .inner_margin(Margin::symmetric(12, 6))
 }
 
-/// The remove cross of a row: shown while the row is hovered, its place kept while hidden.
-fn remove_cross(ui: &mut Ui, shown: bool) -> egui::Response {
-    let (rect, response): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+/// A small action of a row (`glyph`: remove, rename), shown while `shown`, its place kept while hidden; a
+/// `destructive` one turns red under the pointer.
+fn row_action(ui: &mut Ui, shown: bool, glyph: Glyph, destructive: bool) -> egui::Response {
+    let palette: &theme::Palette = theme::palette(ui.ctx());
+    let sense: Sense = if shown { Sense::click() } else { Sense::hover() };
+    let (rect, response): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(24.0), sense);
     if shown {
-        let color: Color32 =
-            if response.hovered() { theme::palette(ui.ctx()).red } else { theme::palette(ui.ctx()).muted };
+        let accent: Color32 = if destructive { palette.red } else { palette.blue };
+        let color: Color32 = if response.hovered() { accent } else { palette.muted };
         if response.hovered() {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(6), theme::palette(ui.ctx()).red.gamma_multiply(0.15));
+            ui.painter().rect_filled(rect, CornerRadius::same(6), accent.gamma_multiply(0.15));
         }
-        glyphs::paint(ui.painter(), rect.center(), Glyph::Cross, color);
+        glyphs::paint(ui.painter(), rect.center(), glyph, color);
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
