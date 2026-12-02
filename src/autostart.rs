@@ -266,7 +266,7 @@ impl Drop for ComGuard {
 ///
 /// The program is the quoted part, or — unquoted — the text up to the first `.exe` that ends a word (paths with spaces
 /// are often left unquoted in `Run` values), or up to the first space.
-fn split_command_line(line: &str) -> (&str, &str) {
+pub(crate) fn split_command_line(line: &str) -> (&str, &str) {
     let line: &str = line.trim();
     if let Some(quoted) = line.strip_prefix('"') {
         return match quoted.split_once('"') {
