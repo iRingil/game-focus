@@ -4,14 +4,14 @@
 //! Used at run time for the window and the tray (in the state's color), and by `build.rs` for the small images of the
 //! exe's `.ico`; so it needs nothing but std.
 
-/// Color of the reticle while Auto mode waits for a game (RGBA).
-pub(crate) const BLUE: [u8; 4] = [0x4C, 0x9A, 0xFF, 0xFF];
+/// Color of the emblem while Auto mode waits for a game (RGBA; the window's blue).
+pub(crate) const BLUE: [u8; 4] = [0x52, 0xAA, 0xFF, 0xFF];
 
-/// Color of the reticle while the background apps are closed (RGBA).
-pub(crate) const GREEN: [u8; 4] = [0x3F, 0xC2, 0x5A, 0xFF];
+/// Color of the emblem while the background apps are closed (RGBA; the artwork's neon lime).
+pub(crate) const LIME: [u8; 4] = [0x9E, 0xF0, 0x1A, 0xFF];
 
-/// Color of the reticle in Manual mode (RGBA).
-pub(crate) const GRAY: [u8; 4] = [0xA0, 0xA8, 0xB4, 0xFF];
+/// Color of the emblem in Manual mode (RGBA).
+pub(crate) const GRAY: [u8; 4] = [0xA0, 0xAC, 0xC2, 0xFF];
 
 /// The artwork's colors: its lime reticle, its blue gamepad, its light buttons.
 pub(crate) const BRAND: Palette =
@@ -205,8 +205,7 @@ mod tests {
     fn write_previews() {
         let folder: std::path::PathBuf = std::env::var_os("GAMEFOCUS_PREVIEW").expect("GAMEFOCUS_PREVIEW").into();
         for size in [16, 20, 24, 32, 40, 48, 256] {
-            for (name, palette) in
-                [("brand", BRAND), ("blue", Palette::single(BLUE)), ("green", Palette::single(GREEN))]
+            for (name, palette) in [("brand", BRAND), ("blue", Palette::single(BLUE)), ("lime", Palette::single(LIME))]
             {
                 std::fs::write(folder.join(format!("emblem-{size}-{name}.rgba")), emblem(size, palette))
                     .expect("written");

@@ -11,6 +11,7 @@ mod autostart;
 mod com;
 mod control;
 mod engine;
+mod glyphs;
 mod i18n;
 mod icons;
 mod notify;

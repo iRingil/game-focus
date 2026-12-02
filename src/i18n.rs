@@ -163,6 +163,18 @@ pub(crate) enum Text {
     StartWithWindowsHint,
     /// Button: dismiss a problem.
     Dismiss,
+    /// Setting: what the window's close button does.
+    CloseButton,
+    /// Close button choice: hide to the tray.
+    CloseHides,
+    /// Close button choice: quit.
+    CloseQuits,
+    /// Info of the close button setting.
+    CloseButtonInfo,
+    /// Info of the restore delay setting.
+    RestoreDelayInfo,
+    /// Info of the language setting.
+    LanguageInfo,
 }
 
 impl Text {
@@ -202,7 +214,7 @@ impl Text {
             Self::StatusClosing => ("Closing the apps…", "Закрываю программы…"),
             Self::StatusStarting => ("Starting the apps…", "Запускаю программы…"),
             Self::Settings => ("Settings", "Настройки"),
-            Self::RestoreDelay => ("Bring the apps back after a game in", "Возвращать программы после игры через"),
+            Self::RestoreDelay => ("Bring the apps back after a game", "Возвращать программы после игры"),
             Self::Language => ("Language", "Язык"),
             Self::StartWithWindows => ("Start with Windows", "Запускать вместе с Windows"),
             Self::PickBackground => ("Add background apps", "Добавить фоновые программы"),
@@ -232,6 +244,23 @@ impl Text {
                 "Запускается скрытой в трее, с правами администратора, без запроса.",
             ),
             Self::Dismiss => ("Dismiss", "Скрыть"),
+            Self::CloseButton => ("Window close button", "Крестик окна"),
+            Self::CloseHides => ("Hides to the tray", "Сворачивает в трей"),
+            Self::CloseQuits => ("Quits GameFocus", "Закрывает GameFocus"),
+            Self::CloseButtonInfo => (
+                "Hidden in the tray, GameFocus keeps watching for games. Exit in the tray menu always quits.",
+                "Свёрнутая в трей, GameFocus продолжает следить за играми. «Выход» в меню трея закрывает её всегда.",
+            ),
+            Self::RestoreDelayInfo => (
+                "How long no game must run before the background apps start again. A game restarted within this time \
+                 keeps them closed.",
+                "Сколько секунд после закрытия игры ждать, прежде чем запустить фоновые программы. Если игра за это \
+                 время запустится снова, они останутся закрытыми.",
+            ),
+            Self::LanguageInfo => (
+                "Picked from the language of Windows on the first start.",
+                "При первом запуске выбирается по языку Windows.",
+            ),
         }
     }
 }
