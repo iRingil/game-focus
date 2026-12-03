@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GameFocus: more memory for your game</title>
-    <meta name="description" content="Windows app that closes the background apps you choose while a game runs, to free memory for it, and starts them again after the game, the way they ran.">
+    <meta name="description"
+          content="Windows app that closes the background apps you choose while a game runs, to free memory for it, and starts them again after the game, the way they ran.">
     <link rel="canonical" href="https://iringil.github.io/game-focus/">
     <link rel="icon" type="image/png" href="favicon.png">
     <meta name="theme-color" content="#0b1220">
@@ -15,19 +16,23 @@
     <meta property="og:image" content="https://iringil.github.io/game-focus/social-preview.png">
     <meta name="twitter:card" content="summary_large_image">
     <script type="application/ld+json">
-    {
-        "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "GameFocus",
-        "description": "Closes the background apps you choose while a game runs, to free memory for it, and starts them again after the game, the way they ran.",
-        "applicationCategory": "UtilitiesApplication",
-        "operatingSystem": "Windows 10, Windows 11",
-        "license": "https://polyformproject.org/licenses/noncommercial/1.0.0/",
-        "url": "https://iringil.github.io/game-focus/",
-        "downloadUrl": "https://github.com/iRingil/game-focus/releases/latest",
-        "image": "https://iringil.github.io/game-focus/main-window.webp",
-        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
-    }
+        {
+            "@context": "https://schema.org",
+            "@type": "SoftwareApplication",
+            "name": "GameFocus",
+            "description": "Closes the background apps you choose while a game runs, to free memory for it, and starts them again after the game, the way they ran.",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Windows 10, Windows 11",
+            "license": "https://polyformproject.org/licenses/noncommercial/1.0.0/",
+            "url": "https://iringil.github.io/game-focus/",
+            "downloadUrl": "https://github.com/iRingil/game-focus/releases/latest",
+            "image": "https://iringil.github.io/game-focus/main-window.webp",
+            "offers": {
+                "@type": "Offer",
+                "price": "0",
+                "priceCurrency": "USD"
+            }
+        }
     </script>
     <style>
         /* The app's own dark palette: ink navy grounds, electric blue for everything to click, lime for memory freed. */
@@ -44,7 +49,7 @@
             --memory: #566686;
         }
         * { box-sizing: border-box; }
-        html { color-scheme: dark; }
+        HTML { color-scheme: dark; }
         body {
             margin: 0;
             background: var(--bg);
@@ -169,12 +174,15 @@
     <h2>Installation</h2>
     <ol>
         <li>Download <code>GameFocus-&lt;version&gt;-setup.exe</code> from
-            <a href="https://github.com/iRingil/game-focus/releases/latest">the latest release</a>.</li>
+            <a href="https://github.com/iRingil/game-focus/releases/latest">the latest release</a>.
+        </li>
         <li>Run the installer. It asks for administrator rights and installs GameFocus for all users in
             <code>Program Files</code>: GameFocus runs as administrator, as it closes and starts apps that may run
-            with these rights.</li>
+            with these rights.
+        </li>
         <li>The app is not code-signed yet, so Windows SmartScreen may warn about it: click
-            <strong>More info → Run anyway</strong>.</li>
+            <strong>More info → Run anyway</strong>.
+        </li>
     </ol>
     <p>Details on the files the app keeps and how releases are built are in the
         <a href="https://github.com/iRingil/game-focus#readme">README</a>.</p>
