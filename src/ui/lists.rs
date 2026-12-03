@@ -97,7 +97,7 @@ fn chip(ui: &mut Ui, text: &str, color: Color32) {
 }
 
 impl GameFocusApp {
-    /// One list: a heading with the add buttons, and below it a sunken well that fills the rest of the column and
+    /// One list: a heading with the add buttons, and below it a sunken well that takes up the rest of the column and
     /// holds the rows (or, while there are none, what to do).
     pub(super) fn list(&mut self, ui: &mut Ui, kind: AppKind) {
         let (title, empty): (Text, Text) = match kind {

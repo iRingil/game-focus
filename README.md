@@ -15,8 +15,8 @@
     <a href="https://crates.io/crates/windows/0.101.0">
         <img src="https://img.shields.io/badge/windows-v0.101.0-informational" alt="windows version">
     </a>
-    <a href="https://crates.io/crates/tray-icon/0.27.0">
-        <img src="https://img.shields.io/badge/tray--icon-v0.27.0-informational" alt="tray-icon version">
+    <a href="https://crates.io/crates/tray-icon/0.28.0">
+        <img src="https://img.shields.io/badge/tray--icon-v0.28.0-informational" alt="tray-icon version">
     </a>
 </p>
 <p align="center">
