@@ -162,7 +162,17 @@ impl GameFocusApp {
                     {
                         self.engine.send(Command::Play(app.id));
                     }
-                    // 2. Remove and rename, shown on hover, their places kept while hidden.
+                    // 2. What the app does now, at the right edge (or left of Play): the values of the rows line up.
+                    if self.status.closed.contains(&app.id) {
+                        chip(ui, self.text(Text::ClosedByUs), theme::palette(ui.ctx()).amber);
+                    } else if let Some(bytes) = running {
+                        let color: Color32 = theme::palette(ui.ctx()).text;
+                        ui.label(RichText::new(self.size_text(bytes)).font(theme::display(15.5)).color(color));
+                    } else if app.kind == AppKind::Background {
+                        // A game that doesn't run shows Play instead: the name gets the room.
+                        ui.label(RichText::new(self.text(Text::NotRunning)).color(theme::palette(ui.ctx()).muted));
+                    }
+                    // 3. Remove and rename, shown on hover, their places kept while hidden.
                     if row_action(ui, hovered, Glyph::Cross, true).on_hover_text(self.text(Text::RemoveHint)).clicked()
                     {
                         self.remove(app.id);
@@ -172,20 +182,6 @@ impl GameFocusApp {
                         .on_hover_text(self.text(Text::RenameHint));
                     if pencil.clicked() {
                         self.renaming = Some((app.id, app.name.clone()));
-                    }
-                    // 3. What the app does now.
-                    if self.status.closed.contains(&app.id) {
-                        chip(ui, self.text(Text::ClosedByUs), theme::palette(ui.ctx()).amber);
-                    } else if let Some(bytes) = running {
-                        let color: Color32 = if app.kind == AppKind::Game {
-                            theme::palette(ui.ctx()).lime
-                        } else {
-                            theme::palette(ui.ctx()).text
-                        };
-                        ui.label(RichText::new(self.size_text(bytes)).font(theme::display(15.5)).color(color));
-                    } else if app.kind == AppKind::Background {
-                        // A game that doesn't run shows Play instead: the name gets the room.
-                        ui.label(RichText::new(self.text(Text::NotRunning)).color(theme::palette(ui.ctx()).muted));
                     }
                     // 4. The name, or its edit field while renaming.
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui: &mut Ui| {
