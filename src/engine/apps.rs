@@ -193,7 +193,7 @@ fn is_version(word: &str) -> bool {
             .all(|part: &str| !part.is_empty() && part.chars().all(|c: char| c.is_ascii_digit()))
 }
 
-/// Whether the parenthesised group ending `words` tells only bitness, architecture or language ("(64-bit)",
+/// Whether the parenthesized group ending `words` tells only bitness, architecture or language ("(64-bit)",
 /// "(x64 en-US)").
 fn trailing_group_is_noise(words: &[&str]) -> bool {
     let Some(open) = words.iter().rposition(|word: &&str| word.starts_with('(')) else { return false };
@@ -445,7 +445,7 @@ fn query_value<'a>(data: &'a [u8], name: &str) -> Option<&'a [u8]> {
     }
     // The value lies inside `data`; a string's length is counted in UTF-16 units, the translation's in bytes.
     let start: usize = (pointer as usize).checked_sub(data.as_ptr() as usize)?;
-    let bytes: usize = if name.to_string().starts_with(r"\StringFileInfo") {
+    let bytes: usize = if name.to_string_lossy().starts_with(r"\StringFileInfo") {
         (length as usize).checked_mul(2)?
     } else {
         length as usize

@@ -128,8 +128,8 @@ impl Engine {
         setup: EngineSetup,
         wake: impl Fn() + Send + 'static,
     ) -> Result<Self, EngineError> {
-        let store: Store = Store::open(store_path)
-            .map_err(|error: crate::engine::store::StoreError| EngineError(error.to_string()))?;
+        let store: Store =
+            Store::open(store_path).map_err(|error: store::StoreError| EngineError(error.to_string()))?;
         let (commands, inbox): (Sender<Command>, Receiver<Command>) = mpsc::channel();
         let (outbox, statuses): (Sender<Status>, Receiver<Status>) = mpsc::channel();
         let (happened, events): (Sender<Event>, Receiver<Event>) = mpsc::channel();
@@ -384,7 +384,7 @@ impl Worker {
     fn closed(&self) -> Vec<ClosedApp> {
         self.store
             .closed()
-            .inspect_err(|error: &crate::engine::store::StoreError| log::warn!("cannot read the closed apps: {error}"))
+            .inspect_err(|error: &store::StoreError| log::warn!("cannot read the closed apps: {error}"))
             .unwrap_or_default()
     }
 

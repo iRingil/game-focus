@@ -70,7 +70,7 @@ pub(crate) enum EventKind {
     NotClosed(Vec<String>),
     /// An app or game did not start: its name and why.
     NotStarted(String, StartFailure),
-    /// The worker ended by an internal error: nothing is watched any more.
+    /// The worker ended by an internal error: nothing is watched anymore.
     WatchingStopped,
     /// Another problem (the database, the sign-in task, reading an app): its text and the values for its places (names,
     /// and the reason as Windows or SQLite tell it).

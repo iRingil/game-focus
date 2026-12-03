@@ -87,7 +87,7 @@ impl ProcessError {
 pub(crate) struct ProcessEntry {
     /// Process id.
     pub(crate) pid: u32,
-    /// Id of the process that started it (may no longer exist, or be reused).
+    /// ID of the process that started it (may no longer exist, or be reused).
     pub(crate) parent_pid: u32,
 }
 
@@ -437,7 +437,7 @@ fn unicode_string_in(buffer: &[u64]) -> Option<&[u16]> {
     if !offset.is_multiple_of(2) || end > buffer.len().checked_mul(8)? {
         return None;
     }
-    // SAFETY: `offset..end` lies inside `buffer` (checked above) and is 2-byte aligned; `u16` has no invalid values.
+    // SAFETY: the range from `offset` to `end` lies inside `buffer` (checked above) and is 2-byte aligned; `u16` has no invalid values.
     let units: &[u16] =
         unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(offset).cast::<u16>(), length_bytes / 2) };
     Some(units)
@@ -498,7 +498,7 @@ impl ExeGroup {
     /// Whether the process `pid`, open as `handle` (with at least `PROCESS_QUERY_LIMITED_INFORMATION`), is still one of
     /// this app: the same exe, in this desktop session. Process ids are reused: the id read in the snapshot may belong
     /// to another program by now. While the caller holds `handle`, the id can't change hands, so what is read here
-    /// stays true for as long as the handle is held. Unreadable means no.
+    /// stays true for as long as the handle is held. A process that can't be read is not the app's own.
     pub(crate) fn still_owns(&self, pid: u32, handle: HANDLE) -> bool {
         let own_session: Result<u32, ProcessError> =
             ProcessEntry { pid: std::process::id(), parent_pid: 0 }.session_id();
