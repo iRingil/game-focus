@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GameFocus: more memory for your game</title>
+    <meta name="description" content="Windows app that closes the background apps you choose while a game runs, to free memory for it, and starts them again after the game, the way they ran.">
+    <link rel="canonical" href="https://iringil.github.io/game-focus/">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <meta name="theme-color" content="#0b1220">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="GameFocus">
+    <meta property="og:description" content="Closes background apps while you play, starts them again after the game.">
+    <meta property="og:url" content="https://iringil.github.io/game-focus/">
+    <meta property="og:image" content="https://iringil.github.io/game-focus/social-preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "GameFocus",
+        "description": "Closes the background apps you choose while a game runs, to free memory for it, and starts them again after the game, the way they ran.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Windows 10, Windows 11",
+        "license": "https://polyformproject.org/licenses/noncommercial/1.0.0/",
+        "url": "https://iringil.github.io/game-focus/",
+        "downloadUrl": "https://github.com/iRingil/game-focus/releases/latest",
+        "image": "https://iringil.github.io/game-focus/main-window.webp",
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+    }
+    </script>
+    <style>
+        /* The app's own dark palette: ink navy grounds, electric blue for everything to click, lime for memory freed. */
+        :root {
+            --bg: #0b1220;
+            --surface: #121b2e;
+            --raised: #1a253d;
+            --border: #34436a;
+            --text: #e8eef8;
+            --muted: #98a6c2;
+            --blue: #52aaff;
+            --blue-hover: #7cc0ff;
+            --lime: #9ef01a;
+            --memory: #566686;
+        }
+        * { box-sizing: border-box; }
+        html { color-scheme: dark; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font: 17px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif;
+        }
+        a { color: var(--blue); }
+        a:focus-visible, .button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+        .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+        header.wrap { padding-top: 56px; padding-bottom: 32px; text-align: center; }
+        .logo { width: 96px; height: 96px; border-radius: 21px; }
+        h1 { margin: 12px 0 8px; font-size: clamp(2rem, 6vw, 3rem); line-height: 1.15; }
+        h1 .focus { color: var(--blue); }
+        .tagline { margin: 0 auto; max-width: 640px; font-size: 1.2rem; color: var(--muted); }
+        .tagline strong { color: var(--text); font-weight: 600; }
+        /* The app's memory bar: Windows and other apps, background apps, and what closing them frees. */
+        .memory { display: flex; width: 220px; height: 6px; margin: 22px auto 0; border-radius: 3px; overflow: hidden; background: var(--raised); }
+        .memory span:nth-child(1) { flex: 5; background: var(--memory); }
+        .memory span:nth-child(2) { flex: 2; background: var(--blue); }
+        .memory span:nth-child(3) { flex: 2; box-shadow: inset 0 0 0 2px var(--lime); border-radius: 3px; }
+        .memory span:nth-child(4) { flex: 2; }
+        .actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 28px 0 8px; }
+        .button {
+            display: inline-block;
+            padding: 12px 24px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            color: var(--text);
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .button.primary { background: var(--blue); border-color: var(--blue); color: var(--bg); }
+        .button.primary:hover { background: var(--blue-hover); }
+        .button:not(.primary):hover { border-color: var(--muted); }
+        .small { font-size: 0.9rem; color: var(--muted); }
+        .shot {
+            display: block;
+            width: 100%;
+            height: auto;
+            margin: 24px 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+        }
+        h2 { margin: 56px 0 16px; font-size: 1.6rem; }
+        .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+        .card { padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+        .card h3 { margin: 0 0 6px; font-size: 1.1rem; }
+        .card p { margin: 0; color: var(--muted); }
+        ol, ul { padding-left: 1.3em; }
+        li { margin: 6px 0; }
+        code { padding: 1px 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; font-size: 0.9em; }
+        footer.wrap { margin-top: 64px; padding-top: 24px; padding-bottom: 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+<header class="wrap">
+    <img class="logo" src="logo.webp" alt="" width="192" height="192">
+    <h1>Game<span class="focus">Focus</span></h1>
+    <p class="tagline">Closes the background apps you choose <strong>while a game runs</strong>, to free memory for it,
+        and starts them again after the game, the way they ran.</p>
+    <div class="memory" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <div class="actions">
+        <a class="button primary" href="https://github.com/iRingil/game-focus/releases/latest">Download for Windows</a>
+        <a class="button" href="https://github.com/iRingil/game-focus">Source on GitHub</a>
+    </div>
+    <p class="small">Free for noncommercial use · Windows 10 and 11, 64-bit</p>
+</header>
+
+<main class="wrap">
+    <img class="shot" src="main-window.webp" width="1444" height="1042"
+         alt="The GameFocus window in the light and the dark theme: waiting for a game, the memory bar with Windows and other apps, the background apps and the free memory, the list of background apps with the memory each holds, and the list of games with Play buttons">
+
+    <h2>What it does</h2>
+    <p>Chat apps, cloud sync, hardware monitors and launchers hold gigabytes of memory while you play. GameFocus closes
+        the ones you pick when a game from your list starts, and brings them back when you are done, so the game gets
+        that memory and nothing has to be closed and reopened by hand.</p>
+
+    <div class="features">
+        <div class="card">
+            <h3>Auto mode</h3>
+            <p>Watches for the games in your list. When one starts, the running background apps close; after the game,
+                once the delay you set has passed, they start again. Apps you start during the game are left alone.</p>
+        </div>
+        <div class="card">
+            <h3>Manual mode</h3>
+            <p>Nothing is watched: Close all and Start all close and start the background apps when you click them, in
+                the window or in the tray menu.</p>
+        </div>
+        <div class="card">
+            <h3>Back the way they ran</h3>
+            <p>Each app starts again with the switches of its own autostart entry (so a tray app goes back to the
+                tray), Store apps through their package, and with administrator rights only if they had them.</p>
+        </div>
+        <div class="card">
+            <h3>Gentle closing</h3>
+            <p>Every window of an app is asked to close, all apps at once; only what is still running five seconds
+                later is ended. Apps with many processes, such as browsers, are one entry.</p>
+        </div>
+        <div class="card">
+            <h3>Games and launchers</h3>
+            <p>Add a game by its exe; if it starts through a launcher, Play starts the launcher, and the apps close
+                only when the game itself runs.</p>
+        </div>
+        <div class="card">
+            <h3>Memory at a glance</h3>
+            <p>A bar shows what Windows and other apps use, what your background apps hold, and how much closing them
+                freed.</p>
+        </div>
+        <div class="card">
+            <h3>Survives a restart</h3>
+            <p>The apps closed for a game are remembered: if Windows restarts mid-game, they still come back. It can
+                start with Windows, hidden in the tray.</p>
+        </div>
+        <div class="card">
+            <h3>Private</h3>
+            <p>No network access at all: no accounts, telemetry, ads or update checks. English and Russian; light and
+                dark themes, or the one Windows uses.</p>
+        </div>
+    </div>
+
+    <h2>Installation</h2>
+    <ol>
+        <li>Download <code>GameFocus-&lt;version&gt;-setup.exe</code> from
+            <a href="https://github.com/iRingil/game-focus/releases/latest">the latest release</a>.</li>
+        <li>Run the installer. It asks for administrator rights and installs GameFocus for all users in
+            <code>Program Files</code>: GameFocus runs as administrator, as it closes and starts apps that may run
+            with these rights.</li>
+        <li>The app is not code-signed yet, so Windows SmartScreen may warn about it: click
+            <strong>More info → Run anyway</strong>.</li>
+    </ol>
+    <p>Details on the files the app keeps and how releases are built are in the
+        <a href="https://github.com/iRingil/game-focus#readme">README</a>.</p>
+</main>
+
+<footer class="wrap">
+    GameFocus is released under the
+    <a href="https://github.com/iRingil/game-focus/blob/main/LICENSE.md">PolyForm Noncommercial License 1.0.0</a>:
+    free to use, change and share for any noncommercial purpose.
+</footer>
+</body>
+</html>
