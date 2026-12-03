@@ -200,14 +200,17 @@ impl GameFocusApp {
     fn candidate_row(&mut self, ui: &mut Ui, index: usize, candidate: &Candidate) -> bool {
         let key: RowKey = RowKey::Candidate(index);
         let hovered: bool = self.hovered == Some(key);
+        // The row's id, so its keyboard focus is known before it is drawn.
+        let id: egui::Id = ui.scope_id().with(("candidate", index));
+        let focused: bool = ui.memory(|memory: &egui::Memory| memory.has_focus(id));
         let icon: Option<TextureHandle> = self.icon(ui.ctx(), &candidate.group.exe_path);
         let response: egui::InnerResponse<()> = row_frame(theme::palette(ui.ctx()), hovered).show(ui, |ui: &mut Ui| {
             ui.horizontal(|ui: &mut Ui| {
                 icon_image(ui, icon.as_ref(), &candidate.name);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                    // A plus at the right end while hovered: the row adds the app.
+                    // A plus at the right end while hovered or focused: the row adds the app.
                     let (slot, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                    if hovered {
+                    if hovered || focused {
                         glyphs::paint(ui.painter(), slot.center(), Glyph::Plus, theme::palette(ui.ctx()).blue);
                     }
                     ui.label(RichText::new(self.size_text(candidate.bytes)).font(theme::display(15.5)));
@@ -225,7 +228,14 @@ impl GameFocusApp {
         });
         let rect: Rect = response.response.rect;
         self.track_hover(ui, key, rect);
-        let clicked: bool = ui.interact(rect, ui.scope_id().with(("candidate", index)), Sense::click()).clicked();
+        let row: egui::Response = ui.interact(rect, id, Sense::click());
+        let label: String = format!("{} {}", candidate.name, self.size_text(candidate.bytes));
+        row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        if row.has_focus() {
+            // Inside the row: the list clips what lies outside it.
+            glyphs::focus_ring(ui, rect.shrink(2.0), theme::RADIUS.saturating_sub(2));
+        }
+        let clicked: bool = row.clicked();
         if hovered {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }

@@ -111,8 +111,9 @@ impl GameFocusApp {
                 let optional: &str = self.text(Text::Optional);
                 let (label, info): (&str, &str) = (self.text(Text::Arguments), self.text(Text::GameArgumentsInfo));
                 text_row(ui, label, info, optional, !form.by_launcher, &mut form.arguments);
-                row(ui, self.text(Text::ByLauncher), self.text(Text::ByLauncherInfo), |ui: &mut Ui| {
-                    glyphs::switch(ui, &mut form.by_launcher);
+                let by_launcher: &str = self.text(Text::ByLauncher);
+                row(ui, by_launcher, self.text(Text::ByLauncherInfo), |ui: &mut Ui| {
+                    glyphs::switch(ui, &mut form.by_launcher, by_launcher);
                 });
                 if form.by_launcher {
                     let (label, info): (&str, &str) = (self.text(Text::LauncherExe), self.text(Text::LauncherExeInfo));
@@ -123,8 +124,9 @@ impl GameFocusApp {
                         (self.text(Text::Arguments), self.text(Text::LauncherArgumentsInfo));
                     text_row(ui, label, info, optional, true, &mut form.launcher_arguments);
                 }
-                row(ui, self.text(Text::RunAsAdmin), self.text(Text::RunAsAdminInfo), |ui: &mut Ui| {
-                    glyphs::switch(ui, &mut form.elevated);
+                let as_admin: &str = self.text(Text::RunAsAdmin);
+                row(ui, as_admin, self.text(Text::RunAsAdminInfo), |ui: &mut Ui| {
+                    glyphs::switch(ui, &mut form.elevated, as_admin);
                 });
                 ui.add_space(14.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {

@@ -1,5 +1,6 @@
 //! Windows itself: processes and how they were started, closing and starting apps, autostart entries, icons,
-//! notifications, the log, opening a file, the sign-in task, the single instance, the screen's work area, the taskbar's and the menus' theme.
+//! notifications, the log, opening a file, the sign-in task, the single instance, the screen's work area, the taskbar's
+//! and the menus' theme, the window's minimum size.
 
 pub(crate) mod autostart;
 pub(crate) mod com;
@@ -14,3 +15,4 @@ pub(crate) mod shell;
 pub(crate) mod sign_in;
 pub(crate) mod single_instance;
 pub(crate) mod taskbar;
+pub(crate) mod window_size;

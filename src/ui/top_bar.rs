@@ -74,7 +74,8 @@ impl GameFocusApp {
                         .fill(fill)
                         .stroke(rim)
                         .corner_radius(CornerRadius::same(theme::RADIUS))
-                        .min_size(Vec2::new(92.0, 28.0));
+                        .min_size(Vec2::new(92.0, 28.0))
+                        .selected(selected);
                     if ui.add(button).clicked() {
                         mode = option;
                     }

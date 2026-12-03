@@ -4,10 +4,10 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2,
 };
 
-use super::{Browse, GameFocusApp, ICON_SIZE};
+use super::{Browse, GameFocusApp, ICON_SIZE, dialog_frame};
 use crate::engine::Command;
 use crate::engine::apps::{App, AppId, AppKind};
-use crate::i18n::Text;
+use crate::i18n::{Text, fill};
 use crate::ui::glyphs::{self, Glyph, Tone};
 use crate::ui::theme;
 
@@ -35,21 +35,37 @@ pub(super) fn row_frame(palette: &theme::Palette, hovered: bool) -> Frame {
         .inner_margin(Margin::symmetric(12, 6))
 }
 
-/// A small action of a row (`glyph`: remove, rename), shown while `shown`, its place kept while hidden; a
-/// `destructive` one turns red under the pointer.
-fn row_action(ui: &mut Ui, shown: bool, glyph: Glyph, destructive: bool) -> egui::Response {
+/// A small action of a row (`glyph`: remove, rename) named `label`: shown while the row is hovered (`row_hovered`)
+/// or the action has the keyboard focus, its place kept while hidden; usable while `enabled`. A `destructive` one
+/// turns red under the pointer.
+fn row_action(
+    ui: &mut Ui,
+    row_hovered: bool,
+    enabled: bool,
+    glyph: Glyph,
+    destructive: bool,
+    label: &str,
+) -> egui::Response {
     let palette: &theme::Palette = theme::palette(ui.ctx());
-    let sense: Sense = if shown { Sense::click() } else { Sense::hover() };
+    let sense: Sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(24.0), sense);
-    if shown {
+    if !enabled {
+        return response;
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let focused: bool = response.has_focus();
+    if row_hovered || focused {
         let accent: Color32 = if destructive { palette.red } else { palette.blue };
-        let color: Color32 = if response.hovered() { accent } else { palette.muted };
-        if response.hovered() {
+        let active: bool = response.hovered() || focused;
+        if active {
             ui.painter().rect_filled(rect, CornerRadius::same(6), accent.gamma_multiply(0.15));
         }
-        glyphs::paint(ui.painter(), rect.center(), glyph, color);
+        glyphs::paint(ui.painter(), rect.center(), glyph, if active { accent } else { palette.muted });
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    if focused {
+        glyphs::focus_ring(ui, rect, 6);
+    }
+    response.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// An app icon, or (when the exe has none) the first letter of the app's `name` in a square of the icon's size.
@@ -172,14 +188,13 @@ impl GameFocusApp {
                         // A game that doesn't run shows Play instead: the name gets the room.
                         ui.label(RichText::new(self.text(Text::NotRunning)).color(theme::palette(ui.ctx()).muted));
                     }
-                    // 3. Remove and rename, shown on hover, their places kept while hidden.
-                    if row_action(ui, hovered, Glyph::Cross, true).on_hover_text(self.text(Text::RemoveHint)).clicked()
-                    {
-                        self.remove(app.id);
+                    // 3. Remove (after a question) and rename, shown on hover or keyboard focus, their places kept.
+                    if row_action(ui, hovered, true, Glyph::Cross, true, self.text(Text::RemoveHint)).clicked() {
+                        self.removing = Some(app.id);
                     }
                     let renaming: bool = self.renaming.as_ref().is_some_and(|(id, _)| *id == app.id);
-                    let pencil: egui::Response = row_action(ui, hovered && !renaming, Glyph::Pencil, false)
-                        .on_hover_text(self.text(Text::RenameHint));
+                    let pencil: egui::Response =
+                        row_action(ui, hovered, !renaming, Glyph::Pencil, false, self.text(Text::RenameHint));
                     if pencil.clicked() {
                         self.renaming = Some((app.id, app.name.clone()));
                     }
@@ -196,6 +211,36 @@ impl GameFocusApp {
             });
         });
         self.track_hover(ui, key, response.response.rect);
+    }
+
+    /// The question before removing an app from its list, while asked: Remove removes it, Cancel or Esc keeps it.
+    pub(super) fn remove_dialog(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.removing else { return };
+        let Some(name) = self.apps.iter().find(|app: &&App| app.id == id).map(|app: &App| app.name.clone()) else {
+            self.removing = None;
+            return;
+        };
+        let (mut remove, mut cancel): (bool, bool) = (false, false);
+        let response: egui::ModalResponse<()> = egui::Modal::new(egui::Id::unique("remove-app"))
+            .frame(dialog_frame(theme::palette(ctx)))
+            .show(ctx, |ui: &mut Ui| {
+                ui.label(RichText::new(fill(self.text(Text::RemoveQuestion), &[&name])).font(theme::strong(17.0)));
+                ui.add_space(16.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
+                    if glyphs::button(ui, Glyph::Cross, self.text(Text::Remove), Tone::Blue).clicked() {
+                        remove = true;
+                    }
+                    if glyphs::button(ui, Glyph::Cross, self.text(Text::Cancel), Tone::Normal).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if remove {
+            self.remove(id);
+        }
+        if remove || cancel || response.should_close() {
+            self.removing = None;
+        }
     }
 
     /// The edit field of the name of the app `id` being renamed: Enter (or clicking elsewhere) saves a non-empty name,

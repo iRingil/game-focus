@@ -185,6 +185,10 @@ pub(crate) enum Text {
     EventDesktopElevated,
     /// Event: the worker ended by an internal error.
     EventWatchingStopped,
+    /// Question before removing an app: {0} its name.
+    RemoveQuestion,
+    /// Button: remove an app from its list.
+    Remove,
     /// Problem: the settings were not saved; {0} the reason.
     ProblemSettingsNotSaved,
     /// Problem: a list was not changed; {0} the reason.
@@ -367,6 +371,8 @@ impl Text {
                 "Watching stopped by an internal error: restart GameFocus",
                 "Слежение остановилось из-за внутренней ошибки: перезапустите GameFocus",
             ),
+            Self::RemoveQuestion => ("Remove {0} from the list?", "Убрать {0} из списка?"),
+            Self::Remove => ("Remove", "Убрать"),
             Self::ProblemSettingsNotSaved => ("Settings not saved: {0}", "Настройки не сохранены: {0}"),
             Self::ProblemListNotChanged => ("The list was not changed: {0}", "Список не изменён: {0}"),
             Self::ProblemStartWithWindows => {
@@ -459,7 +465,7 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 21] = [
+        let texts: [Text; 22] = [
             Text::EventGameRunning,
             Text::EventGameEnded,
             Text::EventLaunched,
@@ -475,6 +481,7 @@ mod tests {
             Text::ProblemListNotChanged,
             Text::ProblemStartWithWindows,
             Text::ProblemNotAdded,
+            Text::RemoveQuestion,
             Text::StatusPlaying,
             Text::StatusRestoring,
             Text::StatusClosed,
