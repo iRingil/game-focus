@@ -221,7 +221,7 @@ impl GameFocusApp {
                         }
                         self.engine.send(Command::Apps(self.apps.clone()));
                     }
-                    Err(error) => self.problem = Some(error.to_string()),
+                    Err(error) => self.problem(error.to_string()),
                 }
             }
         }

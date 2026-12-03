@@ -1,15 +1,12 @@
-//! The state: the glowing dot and status line, the memory bar with its legend, the problem banner.
+//! The state: the glowing dot and status line, the memory bar with its legend.
 
 use std::time::Instant;
 
-use eframe::egui::{
-    self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, Vec2,
-};
+use eframe::egui::{self, Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use super::GameFocusApp;
 use crate::engine::watcher::Mode;
 use crate::i18n::{Text, fill};
-use crate::ui::glyphs::{self, Glyph, Tone};
 use crate::ui::theme;
 
 /// Height of the memory bar, in points.
@@ -31,7 +28,7 @@ enum Swatch {
 }
 
 impl GameFocusApp {
-    /// The state: a glowing dot and the state line, what the mode does, the memory bar, a problem.
+    /// The state: a glowing dot and the state line, what the mode does, the memory bar.
     pub(super) fn state(&mut self, ui: &mut Ui) {
         let color: Color32 = self.state_color(ui.ctx());
         ui.horizontal(|ui: &mut Ui| {
@@ -55,25 +52,6 @@ impl GameFocusApp {
         ui.label(RichText::new(self.text(hint)).color(theme::palette(ui.ctx()).muted));
         ui.add_space(18.0);
         self.memory_bar(ui);
-        if let Some(problem) = self.problem.clone() {
-            ui.add_space(12.0);
-            Frame::new()
-                .fill(theme::palette(ui.ctx()).red.gamma_multiply(0.12))
-                .stroke(Stroke::new(1.0, theme::palette(ui.ctx()).red.gamma_multiply(0.6)))
-                .corner_radius(CornerRadius::same(theme::RADIUS))
-                .inner_margin(Margin::symmetric(12, 8))
-                .show(ui, |ui: &mut Ui| {
-                    ui.horizontal(|ui: &mut Ui| {
-                        let text: String = fill(self.language().text(Text::Problem), &[&problem]);
-                        ui.label(RichText::new(text).color(theme::palette(ui.ctx()).red));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                            if glyphs::button(ui, Glyph::Cross, self.text(Text::Dismiss), Tone::Normal).clicked() {
-                                self.problem = None;
-                            }
-                        });
-                    });
-                });
-        }
     }
 
     /// The memory bar and its legend: Windows and the other apps, the running background apps (blue, glowing), and

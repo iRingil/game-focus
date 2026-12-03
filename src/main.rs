@@ -19,8 +19,8 @@ use eframe::egui;
 
 use crate::engine::store::{Settings, Store};
 use crate::engine::{Engine, EngineSetup, apps};
-use crate::system::sign_in;
 use crate::system::single_instance::{Claim, FirstInstance};
+use crate::system::{log_file, sign_in};
 use crate::ui::{AppParts, GameFocusApp, Visibility};
 use crate::ui::{art, tray};
 
@@ -52,7 +52,9 @@ fn load_dlls_from_system32() {
 
 /// Program entry point.
 fn main() -> anyhow::Result<()> {
-    env_logger::init();
+    // 0. The data folder (settings, log) and the log, before anything that may go wrong.
+    let store_path: PathBuf = Store::default_path()?;
+    let log_path: Option<PathBuf> = store_path.parent().and_then(log_file::start);
     load_dlls_from_system32();
     let in_tray: bool = std::env::args().skip(1).any(|arg: String| arg == sign_in::TRAY_OPTION);
     // 1. One GameFocus per session: a second start shows the running window instead.
@@ -65,7 +67,6 @@ fn main() -> anyhow::Result<()> {
         }
     };
     // 2. Settings and lists.
-    let store_path: PathBuf = Store::default_path()?;
     let store: Store = Store::open(&store_path)?;
     let settings: Settings = store.settings()?;
     let apps: Vec<apps::App> = store.apps()?;
@@ -129,7 +130,7 @@ fn main() -> anyhow::Result<()> {
             }) {
                 log::warn!("cannot handle Ctrl+C: {error}");
             }
-            let parts: AppParts = AppParts { store, engine, tray, settings, apps, in_tray, visibility, quit };
+            let parts: AppParts = AppParts { store, engine, tray, settings, apps, in_tray, visibility, quit, log_path };
             Ok(Box::new(GameFocusApp::new(&ctx, parts)))
         }),
     )

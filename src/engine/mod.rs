@@ -1,8 +1,10 @@
 //! The worker thread: watches the running processes, closes and starts the apps, and reports to the window.
 //!
-//! The window sends [`Command`]s and gets [`Status`] back; failures to close or start an app become toasts.
+//! The window sends [`Command`]s and gets [`Status`] back, and [`Event`]s for its status bar; failures to close or
+//! start an app also become toasts.
 
 pub(crate) mod apps;
+pub(crate) mod event;
 pub(crate) mod store;
 pub(crate) mod watcher;
 
@@ -13,11 +15,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::engine::apps::{App, AppId, AppKind};
+use crate::engine::event::{Event, EventKind, StartFailure};
 use crate::engine::store::{ClosedApp, Store};
 use crate::engine::watcher::{Mode, Phase, Step, Watcher};
 use crate::i18n::{Language, Text, fill};
 use crate::system::autostart::{AutostartEntry, file_key};
-use crate::system::control::{self, CloseOutcome, Launch};
+use crate::system::control::{self, CloseOutcome, Launch, StartError};
 use crate::system::notify::Notifier;
 use crate::system::process::{ExeGroup, LaunchInfo, MemoryUse, ProcessError};
 
@@ -94,6 +97,8 @@ pub(crate) struct Engine {
     commands: Sender<Command>,
     /// The worker's status reports.
     statuses: Receiver<Status>,
+    /// What happened, for the status bar.
+    events: Receiver<Event>,
     /// The worker thread, joined on [`Engine::stop`].
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -127,11 +132,14 @@ impl Engine {
             .map_err(|error: crate::engine::store::StoreError| EngineError(error.to_string()))?;
         let (commands, inbox): (Sender<Command>, Receiver<Command>) = mpsc::channel();
         let (outbox, statuses): (Sender<Status>, Receiver<Status>) = mpsc::channel();
+        let (happened, events): (Sender<Event>, Receiver<Event>) = mpsc::channel();
         let thread: thread::JoinHandle<()> = thread::Builder::new()
             .name(String::from("engine"))
-            .spawn(move || Worker::new(store, setup, outbox, Box::new(wake)).run(&inbox))
+            .spawn(move || {
+                Worker::new(store, setup, Outbox { statuses: outbox, events: happened }, Box::new(wake)).run(&inbox)
+            })
             .map_err(|error: std::io::Error| EngineError(error.to_string()))?;
-        Ok(Self { commands, statuses, thread: Some(thread) })
+        Ok(Self { commands, statuses, events, thread: Some(thread) })
     }
 
     /// Sends `command` to the worker (lost silently if the worker has ended).
@@ -144,6 +152,16 @@ impl Engine {
         self.statuses.try_iter().last()
     }
 
+    /// The events since the last call, oldest first.
+    pub(crate) fn new_events(&self) -> Vec<Event> {
+        self.events.try_iter().collect()
+    }
+
+    /// Whether the worker has ended (by an internal error, unless it was stopped).
+    pub(crate) fn has_ended(&self) -> bool {
+        self.thread.as_ref().is_none_or(thread::JoinHandle::is_finished)
+    }
+
     /// Ends the worker and waits for it (an app being closed or started finishes first).
     pub(crate) fn stop(&mut self) {
         self.send(Command::Quit);
@@ -153,6 +171,14 @@ impl Engine {
             log::error!("the engine thread panicked");
         }
     }
+}
+
+/// Where the worker sends what it has to say.
+struct Outbox {
+    /// Status reports.
+    statuses: Sender<Status>,
+    /// Events.
+    events: Sender<Event>,
 }
 
 /// The worker could not be started.
@@ -178,8 +204,8 @@ struct Worker {
     file_ids: HashMap<PathBuf, Option<FileKey>>,
     /// Notifications of failures.
     notifier: Notifier,
-    /// Status reports to the window.
-    outbox: Sender<Status>,
+    /// Status reports and events to the window.
+    outbox: Outbox,
     /// Wakes the window after a report.
     wake: Box<dyn Fn() + Send>,
     /// The last status reported.
@@ -188,6 +214,8 @@ struct Worker {
     measure: bool,
     /// The memory each closed app held when GameFocus closed it, in bytes (not known after a restart of GameFocus).
     freed: HashMap<AppId, u64>,
+    /// The game seen running at the last check, so its coming and going is told once.
+    playing: Option<AppId>,
 }
 
 /// What identifies a file across its names (hard links): its volume serial number and file index.
@@ -195,7 +223,7 @@ type FileKey = (u32, u32, u32);
 
 impl Worker {
     /// A worker with `setup`; Auto mode starts restoring apps left closed.
-    fn new(store: Store, setup: EngineSetup, outbox: Sender<Status>, wake: Box<dyn Fn() + Send>) -> Self {
+    fn new(store: Store, setup: EngineSetup, outbox: Outbox, wake: Box<dyn Fn() + Send>) -> Self {
         let mut worker: Self = Self {
             store,
             apps: setup.apps,
@@ -210,6 +238,7 @@ impl Worker {
             reported: None,
             measure: true,
             freed: HashMap::new(),
+            playing: None,
         };
         worker.set_mode(setup.mode);
         worker
@@ -286,6 +315,15 @@ impl Worker {
             .iter()
             .find(|app: &&App| app.kind == AppKind::Game && running.iter().any(|(id, _)| *id == app.id))
             .map(|app: &App| app.id);
+        if game != self.playing {
+            if let Some(ended) = self.playing.and_then(|id: AppId| self.name_of(id)) {
+                self.tell(EventKind::GameEnded(ended));
+            }
+            if let Some(started) = game.and_then(|id: AppId| self.name_of(id)) {
+                self.tell(EventKind::GameRunning(started));
+            }
+            self.playing = game;
+        }
         let step: Option<Step> =
             self.watcher.as_mut().and_then(|watcher: &mut Watcher| watcher.update(game, Instant::now()));
         match step {
@@ -370,9 +408,13 @@ impl Worker {
         // 3. Remember the closed ones; name the others.
         let mut closed: Vec<ClosedApp> = Vec::new();
         let mut failed: Vec<String> = Vec::new();
+        let mut freed: u64 = 0;
         for ((app, _, launch), outcome) in targets.into_iter().zip(outcomes) {
             match outcome {
-                Ok(_) => closed.push(ClosedApp { app_id: app.id, launch }),
+                Ok(_) => {
+                    freed = freed.saturating_add(self.freed.get(&app.id).copied().unwrap_or_default());
+                    closed.push(ClosedApp { app_id: app.id, launch });
+                }
                 Err(error) => {
                     log::warn!("{} not closed: {error}", app.name);
                     failed.push(app.name);
@@ -381,6 +423,12 @@ impl Worker {
         }
         if let Err(error) = self.store.add_closed(&closed) {
             log::error!("cannot remember the closed apps: {error}");
+        }
+        if !closed.is_empty() {
+            self.tell(EventKind::AppsClosed { count: closed.len(), freed });
+        }
+        if !failed.is_empty() {
+            self.tell(EventKind::NotClosed(failed.clone()));
         }
         self.notify_failures(Text::NotClosed, &failed);
         self.report_after_action();
@@ -418,16 +466,23 @@ impl Worker {
         self.report_busy(Busy::Starting);
         let groups: Vec<ExeGroup> = self.running_groups();
         let mut failed: Vec<String> = Vec::new();
+        let mut started: usize = 0;
         for entry in &launches {
             let Some(app) = self.apps.iter().find(|app: &&App| app.id == entry.app_id).cloned() else { continue };
             // The user may have started it during the game.
             if self.group_of(&groups, &app.exe_path).is_some() {
                 continue;
             }
-            if let Err(error) = entry.launch.start() {
-                log::warn!("{} not started: {error}", app.name);
-                failed.push(app.name);
+            match entry.launch.start() {
+                Ok(()) => started = started.saturating_add(1),
+                Err(error) => {
+                    self.tell(EventKind::NotStarted(app.name.clone(), failure(&error)));
+                    failed.push(app.name);
+                }
             }
+        }
+        if started > 0 {
+            self.tell(EventKind::AppsStarted(started));
         }
         let ids: Vec<AppId> = launches.iter().map(|entry: &ClosedApp| entry.app_id).collect();
         for id in &ids {
@@ -443,9 +498,24 @@ impl Worker {
     /// Starts the game `id`.
     fn play(&mut self, id: AppId) {
         let Some(game) = self.apps.iter().find(|app: &&App| app.id == id).cloned() else { return };
-        if let Err(error) = game.launch.start() {
-            log::warn!("{} not started: {error}", game.name);
-            self.notify_failures(Text::NotStarted, &[game.name]);
+        match game.launch.start() {
+            Ok(()) => self.tell(EventKind::Launched(game.name)),
+            Err(error) => {
+                self.tell(EventKind::NotStarted(game.name.clone(), failure(&error)));
+                self.notify_failures(Text::NotStarted, &[game.name]);
+            }
+        }
+    }
+
+    /// The name of the app `id`, if it is listed.
+    fn name_of(&self, id: AppId) -> Option<String> {
+        self.apps.iter().find(|app: &&App| app.id == id).map(|app: &App| app.name.clone())
+    }
+
+    /// Sends the window the event `kind` (logged), waking it.
+    fn tell(&self, kind: EventKind) {
+        if self.outbox.events.send(Event::now(kind)).is_ok() {
+            (self.wake)();
         }
     }
 
@@ -495,9 +565,17 @@ impl Worker {
         let status: Status = Status { running, closed, game, restore_at, busy, memory, freed };
         if self.reported.as_ref() != Some(&status) {
             self.reported = Some(status.clone());
-            if self.outbox.send(status).is_ok() {
+            if self.outbox.statuses.send(status).is_ok() {
                 (self.wake)();
             }
         }
+    }
+}
+
+/// Why starting failed, as the status bar tells it.
+fn failure(error: &StartError) -> StartFailure {
+    match error {
+        StartError::NotFound(path) => StartFailure::Missing(path.clone()),
+        other => StartFailure::Refused(other.to_string()),
     }
 }

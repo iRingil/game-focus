@@ -180,7 +180,7 @@ impl GameFocusApp {
                     picker.search.clear();
                     picker.focused = false;
                 }
-                Err(error) => self.problem = Some(format!("{}: {error}", candidate.name)),
+                Err(error) => self.problem(format!("{}: {error}", candidate.name)),
             }
         }
         if !close {
