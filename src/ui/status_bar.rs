@@ -1,5 +1,5 @@
 //! The status bar at the bottom: the last event with its time (failures in red), the recent ones in its tooltip, and
-//! a link opening the log.
+//! a link opening the log (debug builds).
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 
@@ -13,13 +13,15 @@ use crate::ui::theme;
 const SHOWN_IN_TOOLTIP: usize = 15;
 
 impl GameFocusApp {
-    /// The status bar: the last event on the left, the log link on the right.
+    /// The status bar: the last event on the left, the log link on the right (debug builds only: the log is for the
+    /// developer, not a feature of the product).
     pub(super) fn status_bar(&mut self, ui: &mut Ui) {
         let palette: &theme::Palette = theme::palette(ui.ctx());
         let (muted, text, red): (egui::Color32, egui::Color32, egui::Color32) =
             (palette.muted, palette.text, palette.red);
+        let log: Option<std::path::PathBuf> = self.log_path.clone().filter(|_| cfg!(debug_assertions));
         ui.horizontal(|ui: &mut Ui| {
-            if let Some(log) = self.log_path.clone() {
+            if let Some(log) = log {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
                     let link: egui::Response = ui
                         .link(RichText::new(self.text(Text::OpenLog)).color(muted))
