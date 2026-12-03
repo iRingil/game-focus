@@ -52,7 +52,7 @@ const SCHEMA: &str = "
     );
 ";
 
-/// A value kept in the database by a fixed name: the mode, the language, the kind of an app, ...
+/// A value kept in the database by a fixed name: the mode, the language, which list an app is in, ...
 pub(crate) trait StoredName: Copy + PartialEq + 'static {
     /// Every value, in the order offered.
     const ALL: &'static [Self];
