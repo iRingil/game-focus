@@ -2,7 +2,8 @@
 //! the on/off switch. Glyphs are drawn with shapes, not font glyphs: egui's fallback emoji render as colored boxes.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    self, Align2, Color32, CornerRadius, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 use crate::ui::theme;
@@ -95,6 +96,16 @@ pub(crate) fn paint(painter: &egui::Painter, center: Pos2, glyph: Glyph, color: 
     }
 }
 
+/// The keyboard focus ring around `rect` (a control drawn by hand), with corners of `radius`.
+pub(crate) fn focus_ring(ui: &Ui, rect: Rect, radius: u8) {
+    ui.painter().rect_stroke(
+        rect.expand(2.0),
+        CornerRadius::same(radius.saturating_add(2)),
+        Stroke::new(1.5, theme::palette(ui.ctx()).blue),
+        StrokeKind::Outside,
+    );
+}
+
 /// A button showing `glyph` and `label` in `tone`.
 pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Response {
     let palette: &theme::Palette = theme::palette(ui.ctx());
@@ -110,8 +121,9 @@ pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Resp
         (text.size().y + padding.y * 2.0).max(ui.spacing().interact_size.y),
     );
     let (rect, response): (Rect, Response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled: bool = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     if ui.is_rect_visible(rect) {
-        let enabled: bool = ui.is_enabled();
         // Hovered: lighter; pressed: darker; disabled: faded.
         let mut fill: Color32 = if response.is_pointer_button_down_on() {
             fill.gamma_multiply(0.85)
@@ -132,34 +144,41 @@ pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Resp
         let text_pos: Pos2 = pos2(glyph_center.x + GLYPH / 2.0 + GAP, rect.center().y - text.size().y / 2.0);
         painter.galley_with_override_text_color(text_pos, text, ink);
         if response.has_focus() {
-            painter.rect_stroke(
-                rect.expand(2.0),
-                CornerRadius::same(theme::RADIUS + 2),
-                Stroke::new(1.5, theme::palette(ui.ctx()).blue),
-                StrokeKind::Outside,
-            );
+            focus_ring(ui, rect, theme::RADIUS);
         }
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The info mark: an `i` in a circle; hovering it shows `text`.
+/// The info mark: an `i` in a circle; hovering it, or reaching it with Tab, shows `text`.
 pub(crate) fn info(ui: &mut Ui, text: &str) -> Response {
-    let (rect, response): (Rect, Response) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+    let (rect, response): (Rect, Response) =
+        ui.allocate_exact_size(Vec2::splat(18.0), Sense::focusable_noninteractive());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    let focused: bool = response.has_focus();
     let color: Color32 =
-        if response.hovered() { theme::palette(ui.ctx()).text } else { theme::palette(ui.ctx()).muted };
+        if response.hovered() || focused { theme::palette(ui.ctx()).text } else { theme::palette(ui.ctx()).muted };
     paint(ui.painter(), rect.center(), Glyph::Info, color);
-    response.on_hover_text(text)
+    if focused {
+        focus_ring(ui, rect, 9);
+        response.show_tooltip_text(text);
+        response
+    } else {
+        response.on_hover_text(text)
+    }
 }
 
-/// An on/off switch bound to `on`; returns its response (changed when flipped).
-pub(crate) fn switch(ui: &mut Ui, on: &mut bool) -> Response {
+/// An on/off switch bound to `on`, named `label` for screen readers; returns its response (changed when flipped).
+pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let size: Vec2 = vec2(40.0, 22.0);
     let (rect, mut response): (Rect, Response) = ui.allocate_exact_size(size, Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
+    let enabled: bool = ui.is_enabled();
+    let state: bool = *on;
+    response.widget_info(|| WidgetInfo::selected(Role::Switch, enabled, state, label));
     let position: f32 = ui.ctx().animate_bool_responsive(response.id, *on);
     let palette: &theme::Palette = theme::palette(ui.ctx());
     let track: Color32 = if *on { palette.blue_fill } else { palette.raised };
@@ -169,6 +188,9 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     let knob_x: f32 = egui::lerp((rect.left() + 11.0)..=(rect.right() - 11.0), position);
     let knob: Color32 = if *on { palette.on_blue } else { palette.muted };
     painter.circle_filled(pos2(knob_x, rect.center().y), 7.5, knob);
+    if response.has_focus() {
+        focus_ring(ui, rect, 11);
+    }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

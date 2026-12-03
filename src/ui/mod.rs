@@ -38,6 +38,7 @@ use crate::system::icons::exe_icon;
 use crate::system::menu_theme;
 use crate::system::sign_in::SignInTask;
 use crate::system::taskbar::TaskbarTheme;
+use crate::system::window_size;
 use crate::ui::game_form::GameForm;
 use crate::ui::tray::{Tray, TrayCommand, TrayLook};
 
@@ -98,6 +99,8 @@ pub(crate) struct GameFocusApp {
     quit: Arc<AtomicBool>,
     /// Set once the first frame was drawn (a window started to the tray hides itself after it).
     drawn: Arc<AtomicBool>,
+    /// Whether the window is held to its minimum size (set up at the first frame, when its handle is known).
+    min_size_kept: bool,
     /// App icons by exe path, loaded once (`None`: the exe has none).
     icons: HashMap<PathBuf, Option<TextureHandle>>,
     /// The brand emblem of the top bar.
@@ -112,6 +115,8 @@ pub(crate) struct GameFocusApp {
     taskbar: TaskbarTheme,
     /// The app being renamed and its name as edited so far.
     renaming: Option<(AppId, String)>,
+    /// The app the user asked to remove, while the question is open.
+    removing: Option<AppId>,
     /// Whether the window is shown.
     visibility: Visibility,
     /// Whether the worker was last told to measure memory.
@@ -217,6 +222,7 @@ impl GameFocusApp {
             worker_lost: false,
             quit: parts.quit,
             drawn,
+            min_size_kept: false,
             icons: HashMap::new(),
             emblem: ctx.load_texture("emblem", emblem, egui::TextureOptions::LINEAR),
             hovered: None,
@@ -224,6 +230,7 @@ impl GameFocusApp {
             game_form: None,
             taskbar: TaskbarTheme::current(),
             renaming: None,
+            removing: None,
             visibility: parts.visibility,
             measuring: true,
             menus_dark: None,
@@ -420,6 +427,22 @@ impl GameFocusApp {
     }
 }
 
+/// Holds the window of `frame` to its minimum size however it is resized; a failure is logged (the window then only
+/// keeps it while dragged).
+fn keep_min_size(frame: &eframe::Frame) {
+    use eframe::wgpu::rwh::{HasWindowHandle, RawWindowHandle, WindowHandle};
+    let window: Option<windows::Win32::Foundation::HWND> =
+        frame.window_handle().ok().and_then(|handle: WindowHandle<'_>| match handle.as_raw() {
+            RawWindowHandle::Win32(win32) => Some(windows::Win32::Foundation::HWND(win32.hwnd.get() as *mut _)),
+            _ => None,
+        });
+    match window.map(window_size::keep_min_size) {
+        Some(Ok(())) => {}
+        Some(Err(error)) => log::warn!("cannot hold the window to its minimum size: {error}"),
+        None => log::warn!("cannot hold the window to its minimum size: no window handle"),
+    }
+}
+
 /// The frame of the dialogs in `palette`.
 fn dialog_frame(palette: &theme::Palette) -> Frame {
     Frame::new()
@@ -504,6 +527,10 @@ impl eframe::App for GameFocusApp {
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.drawn.store(true, Ordering::Release);
+        if !self.min_size_kept {
+            self.min_size_kept = true;
+            keep_min_size(frame);
+        }
         let bar: Frame = Frame::new()
             .fill(theme::palette(ui.ctx()).surface)
             .inner_margin(Margin::symmetric(20, 12))
@@ -551,6 +578,7 @@ impl eframe::App for GameFocusApp {
         self.picker_dialog(&ctx);
         self.game_form_dialog(&ctx);
         self.settings_dialog(&ctx);
+        self.remove_dialog(&ctx);
         if let Some(target) = self.browse_for.take() {
             self.browse(target, frame);
         }
