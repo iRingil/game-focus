@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use crate::engine::apps::AppId;
+use crate::engine::store::StoredName;
 
 /// How GameFocus works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -15,21 +16,13 @@ pub(crate) enum Mode {
     Manual,
 }
 
-impl Mode {
-    /// The name stored in the settings.
-    pub(crate) fn key(self) -> &'static str {
+impl StoredName for Mode {
+    const ALL: &'static [Self] = &[Self::Auto, Self::Manual];
+
+    fn key(self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::Manual => "manual",
-        }
-    }
-
-    /// The mode stored as `key`, if it is one.
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "auto" => Some(Self::Auto),
-            "manual" => Some(Self::Manual),
-            _ => None,
         }
     }
 }

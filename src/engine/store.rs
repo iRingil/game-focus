@@ -52,6 +52,20 @@ const SCHEMA: &str = "
     );
 ";
 
+/// A value kept in the database by a fixed name: the mode, the language, the kind of an app, ...
+pub(crate) trait StoredName: Copy + PartialEq + 'static {
+    /// Every value, in the order offered.
+    const ALL: &'static [Self];
+
+    /// The name the value is stored as.
+    fn key(self) -> &'static str;
+
+    /// The value stored as `key`, if it is one.
+    fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|value: &Self| value.key() == key)
+    }
+}
+
 /// A failure of the settings database.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum StoreError {
@@ -73,21 +87,13 @@ pub(crate) enum CloseAction {
     Quit,
 }
 
-impl CloseAction {
-    /// The name stored in the settings.
-    pub(crate) fn key(self) -> &'static str {
+impl StoredName for CloseAction {
+    const ALL: &'static [Self] = &[Self::HideToTray, Self::Quit];
+
+    fn key(self) -> &'static str {
         match self {
             Self::HideToTray => "tray",
             Self::Quit => "quit",
-        }
-    }
-
-    /// The action stored as `key`, if it is one.
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "tray" => Some(Self::HideToTray),
-            "quit" => Some(Self::Quit),
-            _ => None,
         }
     }
 }
@@ -206,7 +212,7 @@ impl Store {
                 launch.program.to_string_lossy(),
                 launch.arguments,
                 launch.directory.as_ref().map(|directory: &PathBuf| directory.to_string_lossy().into_owned()),
-                origin_key(launch.origin),
+                launch.origin.key(),
                 launch.elevated,
             ],
         )?;
@@ -271,7 +277,7 @@ impl Store {
                     launch.program.to_string_lossy(),
                     launch.arguments,
                     launch.directory.as_ref().map(|directory: &PathBuf| directory.to_string_lossy().into_owned()),
-                    origin_key(launch.origin),
+                    launch.origin.key(),
                     launch.elevated,
                 ],
             )?;
@@ -359,28 +365,22 @@ fn launch_from(row: &Row<'_>, first: usize) -> rusqlite::Result<Launch> {
         program: PathBuf::from(row.get::<_, String>(column(0))?),
         arguments: row.get(column(1))?,
         directory: row.get::<_, Option<String>>(column(2))?.map(PathBuf::from),
-        origin: origin_from_key(&origin),
+        // An unknown origin reads as the running command line.
+        origin: LaunchOrigin::from_key(&origin).unwrap_or(LaunchOrigin::Running),
         elevated: row.get(column(4))?,
     })
 }
 
-/// The name a launch origin is stored as.
-fn origin_key(origin: LaunchOrigin) -> &'static str {
-    match origin {
-        LaunchOrigin::Package => "package",
-        LaunchOrigin::Autostart => "autostart",
-        LaunchOrigin::Running => "running",
-        LaunchOrigin::User => "user",
-    }
-}
+impl StoredName for LaunchOrigin {
+    const ALL: &'static [Self] = &[Self::Package, Self::Autostart, Self::Running, Self::User];
 
-/// The launch origin stored as `key` (an unknown one reads as the running command line).
-fn origin_from_key(key: &str) -> LaunchOrigin {
-    match key {
-        "package" => LaunchOrigin::Package,
-        "autostart" => LaunchOrigin::Autostart,
-        "user" => LaunchOrigin::User,
-        _ => LaunchOrigin::Running,
+    fn key(self) -> &'static str {
+        match self {
+            Self::Package => "package",
+            Self::Autostart => "autostart",
+            Self::Running => "running",
+            Self::User => "user",
+        }
     }
 }
 

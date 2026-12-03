@@ -7,6 +7,7 @@ use eframe::egui::{
 use super::{Browse, GameFocusApp, ICON_SIZE, dialog_buttons, dialog_frame};
 use crate::engine::Command;
 use crate::engine::apps::{App, AppId, AppKind};
+use crate::engine::store::StoredName;
 use crate::i18n::{Text, fill};
 use crate::ui::glyphs::{self, Glyph, Tone};
 use crate::ui::theme;

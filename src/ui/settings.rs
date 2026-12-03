@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, Layout, RichText, Stroke, Ui, Vec2};
 
-use super::{GameFocusApp, dialog_buttons, dialog_frame};
+use super::{GameFocusApp, dialog_close_button, dialog_frame};
 use crate::engine::Command;
-use crate::engine::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS};
+use crate::engine::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS, StoredName};
 use crate::i18n::{Language, Text};
 use crate::system::sign_in::SignInTask;
-use crate::ui::glyphs::{self, Glyph, Tone};
+use crate::ui::glyphs;
 use crate::ui::theme;
 use crate::ui::theme::ThemeChoice;
 
@@ -47,7 +47,7 @@ impl GameFocusApp {
                         .width(SETTING_CONTROL_WIDTH)
                         .selected_text(label(choice))
                         .show_ui(ui, |ui: &mut Ui| {
-                            for option in ThemeChoice::ALL {
+                            for &option in ThemeChoice::ALL {
                                 ui.selectable_value(&mut choice, option, label(option));
                             }
                         });
@@ -76,7 +76,7 @@ impl GameFocusApp {
                         .width(SETTING_CONTROL_WIDTH)
                         .selected_text(language.native_name())
                         .show_ui(ui, |ui: &mut Ui| {
-                            for option in Language::ALL {
+                            for &option in Language::ALL {
                                 ui.selectable_value(&mut language, option, option.native_name());
                             }
                         });
@@ -122,11 +122,9 @@ impl GameFocusApp {
                     }
                 });
                 ui.add_space(14.0);
-                dialog_buttons(ui, |ui: &mut Ui| {
-                    if glyphs::button(ui, Glyph::Cross, self.text(Text::Close), Tone::Normal).clicked() {
-                        close = true;
-                    }
-                });
+                if dialog_close_button(ui, self.text(Text::Close)) {
+                    close = true;
+                }
             });
         if close || response.should_close() {
             self.settings_open = false;

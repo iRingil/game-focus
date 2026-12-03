@@ -19,6 +19,7 @@ use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::core::{BSTR, HSTRING, Interface};
 
 use crate::system::com::Com;
+use crate::system::wide;
 
 /// The `Run` keys read, under the current user and the machine (64- and 32-bit views).
 const RUN_KEYS: [(&windows_registry::Key, &str); 3] = [
@@ -232,11 +233,14 @@ fn read_shortcut(file: &Path) -> windows::core::Result<(PathBuf, String, Option<
         let mut arguments: Vec<u16> = vec![0; SHORTCUT_TEXT_UNITS];
         link.GetArguments(&mut arguments)?;
         let mut directory: Vec<u16> = vec![0; SHORTCUT_TEXT_UNITS];
-        let directory: String =
-            if link.GetWorkingDirectory(&mut directory).is_ok() { text_until_nul(&directory) } else { String::new() };
+        let directory: String = if link.GetWorkingDirectory(&mut directory).is_ok() {
+            wide::text_until_nul(&directory)
+        } else {
+            String::new()
+        };
         Ok((
-            PathBuf::from(text_until_nul(&target)),
-            text_until_nul(&arguments).trim().to_owned(),
+            PathBuf::from(wide::text_until_nul(&target)),
+            wide::text_until_nul(&arguments).trim().to_owned(),
             (!directory.is_empty()).then(|| PathBuf::from(directory)),
         ))
     }
@@ -290,12 +294,6 @@ fn expand_variables(text: &str, lookup: impl Fn(&str) -> Option<String>) -> Stri
     }
     result.push_str(rest);
     result
-}
-
-/// Text of a NUL-terminated UTF-16 buffer.
-fn text_until_nul(units: &[u16]) -> String {
-    let end: usize = units.iter().position(|&unit: &u16| unit == 0).unwrap_or(units.len());
-    String::from_utf16_lossy(units.get(..end).unwrap_or_default())
 }
 
 /// Whether two paths name the same file: the same path ignoring case, or the same file under two names (hard links).

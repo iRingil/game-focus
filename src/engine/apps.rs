@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::core::{HSTRING, PCWSTR};
 
+use crate::engine::store::StoredName;
 use crate::system::autostart::AutostartEntry;
 use crate::system::control::{Launch, StartError};
 use crate::system::process::{ExeGroup, LaunchInfo, ProcessError};
+use crate::system::wide;
 
 /// Which list an app belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,21 +20,13 @@ pub(crate) enum AppKind {
     Game,
 }
 
-impl AppKind {
-    /// The name stored in the database.
-    pub(crate) fn key(self) -> &'static str {
+impl StoredName for AppKind {
+    const ALL: &'static [Self] = &[Self::Background, Self::Game];
+
+    fn key(self) -> &'static str {
         match self {
             Self::Background => "background",
             Self::Game => "game",
-        }
-    }
-
-    /// The kind stored as `key`, if it is one.
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "background" => Some(Self::Background),
-            "game" => Some(Self::Game),
-            _ => None,
         }
     }
 }
@@ -401,9 +395,7 @@ fn version_string(data: &[u8], key: &str) -> Option<String> {
         .unwrap_or_default();
     string_tables(&declared).into_iter().find_map(|table: String| {
         let text: &[u8] = query_value(data, &format!(r"\StringFileInfo\{table}\{key}"))?;
-        let units: Vec<u16> = text.as_chunks::<2>().0.iter().map(|pair: &[u8; 2]| u16::from_le_bytes(*pair)).collect();
-        let end: usize = units.iter().position(|&unit: &u16| unit == 0).unwrap_or(units.len());
-        let value: String = String::from_utf16_lossy(units.get(..end)?).trim().to_owned();
+        let value: String = wide::text_until_nul(&wide::units_from_bytes(text)).trim().to_owned();
         (!value.is_empty()).then_some(value)
     })
 }

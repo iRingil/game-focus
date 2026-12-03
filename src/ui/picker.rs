@@ -6,13 +6,13 @@ use eframe::egui::{self, Align, Layout, Margin, Rect, RichText, Sense, TextureHa
 
 use super::game_form::GameForm;
 use super::lists::{RowKey, icon_image, row_frame};
-use super::{Browse, GameFocusApp, dialog_buttons, dialog_frame};
+use super::{Browse, GameFocusApp, dialog_close_button, dialog_frame};
 use crate::engine::apps::{App, AppKind, CaptureError, NewApp, display_name};
 use crate::i18n::Text;
 use crate::system::autostart::{AutostartEntry, same_file};
 use crate::system::control::StartError;
 use crate::system::process::ExeGroup;
-use crate::ui::glyphs::{self, Glyph, Tone};
+use crate::ui::glyphs::{self, Glyph};
 use crate::ui::theme;
 
 /// Tallest the picker's list gets, in points.
@@ -159,11 +159,9 @@ impl GameFocusApp {
                         }
                     });
                 ui.add_space(12.0);
-                dialog_buttons(ui, |ui: &mut Ui| {
-                    if glyphs::button(ui, Glyph::Cross, self.text(Text::Close), Tone::Normal).clicked() {
-                        close = true;
-                    }
-                });
+                if dialog_close_button(ui, self.text(Text::Close)) {
+                    close = true;
+                }
             });
         if response.should_close() {
             close = true;

@@ -30,6 +30,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{Owned, PWSTR};
 
+use crate::system::wide;
+
 /// Offset of `CurrentDirectory.DosPath` (a `UNICODE_STRING`) in a 64-bit `RTL_USER_PROCESS_PARAMETERS`, in bytes.
 ///
 /// The field is undocumented (hidden in `Reserved2` of the public struct); the layout is stable since Windows XP x64.
@@ -247,8 +249,7 @@ impl OpenedProcess {
             remote_unicode_string(self.read_array::<UNICODE_STRING_SIZE>(directory_field)?);
         let mut bytes: Vec<u8> = vec![0; length];
         self.read_into(text, &mut bytes)?;
-        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair: &[u8; 2]| u16::from_le_bytes(*pair)).collect();
-        Ok(PathBuf::from(OsString::from_wide(&units)))
+        Ok(PathBuf::from(OsString::from_wide(&wide::units_from_bytes(&bytes))))
     }
 
     /// The memory the process holds for itself (private bytes), in bytes.
@@ -315,7 +316,7 @@ impl OpenedProcess {
         if second != ERROR_SUCCESS {
             return Err(ProcessError::Win32 { call: "GetApplicationUserModelId", source: second.into() });
         }
-        Ok(Some(from_wide_until_nul(&buffer)))
+        Ok(Some(wide::text_until_nul(&buffer)))
     }
 
     /// Runs a native query whose result size is not known in advance; the result is 8-byte aligned.
@@ -416,12 +417,6 @@ fn repair_command_line(text: &str) -> String {
         repaired.push('"');
     }
     repaired
-}
-
-/// Text of a NUL-terminated UTF-16 buffer (all of it when there is no NUL).
-fn from_wide_until_nul(units: &[u16]) -> String {
-    let end: usize = units.iter().position(|&unit: &u16| unit == 0).unwrap_or(units.len());
-    String::from_utf16_lossy(units.get(..end).unwrap_or_default())
 }
 
 /// The text of the `UNICODE_STRING` at the start of `buffer`, when its text pointer lies inside `buffer`.
