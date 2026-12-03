@@ -154,30 +154,35 @@ fn main() -> anyhow::Result<()> {
             if let Some(tray) = &tray {
                 tray.set_mode(settings.mode);
             }
-            // 6. Another start shows this window.
+            // 6. Ctrl+C, Ctrl+Break, a closed console, logoff and shutdown (an IDE's Stop button sends Ctrl+C), and the
+            // installer replacing the program, quit as the tray's Exit does: the worker stops and the process exits
+            // normally. Apps closed for a game stay remembered and come back at the next start.
+            let quit: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+            let quit_now = |quit: &Arc<AtomicBool>, ctx: &egui::Context| {
+                let quit: Arc<AtomicBool> = Arc::clone(quit);
+                let ctx: egui::Context = ctx.clone();
+                move || {
+                    quit.store(true, Ordering::Release);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    ctx.request_repaint();
+                }
+            };
+            if let Err(error) = ctrlc::set_handler(quit_now(&quit, &ctx)) {
+                log::warn!("cannot handle Ctrl+C: {error}");
+            }
+            // 7. Another start shows this window; the installer asks it to quit.
             let visibility: Visibility = Visibility::new(!in_tray);
             if let Some(first) = first {
                 let show_ctx: egui::Context = ctx.clone();
                 let shown: Visibility = visibility.clone();
-                first.watch(move || {
+                let show = move || {
                     shown.show();
                     show_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     show_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     show_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                     show_ctx.request_repaint();
-                });
-            }
-            // 7. Ctrl+C, Ctrl+Break, a closed console, logoff and shutdown (an IDE's Stop button sends Ctrl+C) quit as
-            // the tray's Exit does: the worker stops and the process exits normally.
-            let quit: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
-            let quit_on_signal: Arc<AtomicBool> = Arc::clone(&quit);
-            let quit_ctx: egui::Context = ctx.clone();
-            if let Err(error) = ctrlc::set_handler(move || {
-                quit_on_signal.store(true, Ordering::Release);
-                quit_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                quit_ctx.request_repaint();
-            }) {
-                log::warn!("cannot handle Ctrl+C: {error}");
+                };
+                first.watch(show, quit_now(&quit, &ctx));
             }
             let parts: AppParts = AppParts { store, engine, tray, settings, apps, in_tray, visibility, quit, log_path };
             Ok(Box::new(GameFocusApp::new(&ctx, parts)))
