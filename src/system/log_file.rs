@@ -10,9 +10,6 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::APP_NAME;
 
-/// Size above which the log is set aside at start (as `GameFocus.old.log`, replacing the older one), in bytes.
-const MAX_SIZE: u64 = 1024 * 1024;
-
 /// What is logged unless `RUST_LOG` says otherwise: GameFocus's own messages from `info`, others' warnings.
 const DEFAULT_FILTER: &str = "warn,GameFocus=info";
 
@@ -50,12 +47,14 @@ fn local_time() -> String {
 }
 
 /// Starts logging to `GameFocus.log` in `folder` and logging panics; returns the log's path when the file is open.
+///
+/// Each start begins a new log: the previous run's is kept as `GameFocus.old.log` (replacing the older one), so the log
+/// holds one run and the one before it.
 pub(crate) fn start(folder: &Path) -> Option<PathBuf> {
     let path: PathBuf = folder.join(format!("{APP_NAME}.log"));
-    if std::fs::metadata(&path).is_ok_and(|metadata: std::fs::Metadata| metadata.len() > MAX_SIZE) {
-        let _ = std::fs::rename(&path, folder.join(format!("{APP_NAME}.old.log")));
-    }
-    let file: Option<File> = OpenOptions::new().create(true).append(true).open(&path).ok();
+    // No log yet (the first start) is not a failure.
+    let _ = std::fs::rename(&path, folder.join(format!("{APP_NAME}.old.log")));
+    let file: Option<File> = OpenOptions::new().create(true).write(true).truncate(true).open(&path).ok();
     let opened: bool = file.is_some();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(DEFAULT_FILTER))
         .target(env_logger::Target::Pipe(Box::new(Writer { file })))

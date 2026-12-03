@@ -85,15 +85,19 @@ fn renderer_options() -> eframe::egui_wgpu::WgpuConfiguration {
 
 /// Program entry point.
 fn main() -> anyhow::Result<()> {
-    // 0. The data folder (settings, log) and the log, before anything that may go wrong.
+    // 0. One GameFocus per session: a second start shows the running window instead, and leaves its log alone.
+    let claim: windows::core::Result<Claim> = Claim::take();
+    if matches!(claim, Ok(Claim::Other)) {
+        return Ok(());
+    }
+    // 1. The data folder (settings, log) and the log, before anything that may go wrong.
     let store_path: PathBuf = Store::default_path()?;
     let log_path: Option<PathBuf> = store_path.parent().and_then(log_file::start);
     load_dlls_from_system32();
     let in_tray: bool = std::env::args().skip(1).any(|arg: String| arg == sign_in::TRAY_OPTION);
-    // 1. One GameFocus per session: a second start shows the running window instead.
-    let first: Option<FirstInstance> = match Claim::take() {
+    let first: Option<FirstInstance> = match claim {
         Ok(Claim::First(first)) => Some(first),
-        Ok(Claim::Other) => return Ok(()),
+        Ok(Claim::Other) => None,
         Err(error) => {
             log::warn!("cannot check for another GameFocus: {error}");
             None

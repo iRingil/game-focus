@@ -200,7 +200,8 @@ struct Worker {
     language: Language,
     /// Auto mode's state; `None` in Manual mode.
     watcher: Option<Watcher>,
-    /// File ids of exe paths seen, so hard links are told apart without opening every file each time.
+    /// File ids of the exe paths seen since the processes were last read, so one check opens each file once; emptied at
+    /// each reading, so it holds only exes running now and an exe replaced by an update is read again.
     file_ids: HashMap<PathBuf, Option<FileKey>>,
     /// Notifications of failures.
     notifier: Notifier,
@@ -333,8 +334,10 @@ impl Worker {
         }
     }
 
-    /// The apps running in the user's session, grouped per exe; empty when the list cannot be read.
-    fn running_groups(&self) -> Vec<ExeGroup> {
+    /// The apps running in the user's session, grouped per exe; empty when the list cannot be read. The file ids
+    /// remembered from the last reading are forgotten.
+    fn running_groups(&mut self) -> Vec<ExeGroup> {
+        self.file_ids.clear();
         ExeGroup::running_in_own_session()
             .inspect_err(|error: &ProcessError| log::warn!("cannot read the processes: {error}"))
             .unwrap_or_default()
