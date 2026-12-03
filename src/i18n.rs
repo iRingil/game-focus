@@ -79,6 +79,8 @@ pub(crate) enum Text {
     ModeAutoHint,
     /// What Manual mode does.
     ModeManualHint,
+    /// Info mark of the mode switch: how the two modes differ.
+    ModesInfo,
     /// Button: close the background apps.
     CloseAll,
     /// Button: start the background apps.
@@ -284,6 +286,15 @@ impl Text {
             Self::ModeManualHint => {
                 ("Close and start the background apps yourself.", "Закрывайте и запускайте фоновые программы сами.")
             }
+            Self::ModesInfo => (
+                "Auto: GameFocus watches for the games in the list. When one starts, it closes the running background \
+                 apps; after the game, once the delay set in Settings has passed, it starts them again.\n\nManual: \
+                 nothing is watched. Close all and Start all close and start the background apps when you click them.",
+                "Авто: GameFocus следит за играми из списка. Когда одна из них запускается, он закрывает работающие \
+                 фоновые программы, а после игры, когда пройдёт заданная в настройках задержка, запускает их \
+                 снова.\n\nВручную: слежения нет. Кнопки «Закрыть все» и «Запустить все» закрывают и запускают \
+                 фоновые программы, когда вы их нажимаете.",
+            ),
             Self::CloseAll => ("Close all", "Закрыть все"),
             Self::StartAll => ("Start all", "Запустить все"),
             Self::BackgroundApps => ("Background apps", "Фоновые программы"),

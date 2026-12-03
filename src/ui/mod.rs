@@ -443,6 +443,17 @@ fn keep_min_size(frame: &eframe::Frame) {
     }
 }
 
+/// Height of the row of buttons at the bottom of a dialog, in points: a button's.
+const DIALOG_BUTTONS_HEIGHT: f32 = 36.0;
+
+/// The row of buttons at the bottom of a dialog, laid out by `add` from the right, as tall as a button. A layout that
+/// took the rest of the dialog (`with_layout`) would center the buttons in the height the dialog had before, leaving
+/// empty space above and below them.
+fn dialog_buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let size: Vec2 = Vec2::new(ui.available_width(), DIALOG_BUTTONS_HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add);
+}
+
 /// The frame of the dialogs in `palette`.
 fn dialog_frame(palette: &theme::Palette) -> Frame {
     Frame::new()

@@ -26,6 +26,8 @@ impl GameFocusApp {
             ui.label(RichText::new(APP_NAME).font(theme::display(19.0)).color(theme::palette(ui.ctx()).text));
             ui.add_space(18.0);
             self.mode_switch(ui);
+            ui.add_space(4.0);
+            glyphs::info(ui, self.text(Text::ModesInfo));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
                 if glyphs::button(ui, Glyph::Gear, self.text(Text::Settings), Tone::Normal).clicked() {
                     self.settings_open = true;

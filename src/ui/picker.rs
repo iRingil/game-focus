@@ -6,7 +6,7 @@ use eframe::egui::{self, Align, Layout, Margin, Rect, RichText, Sense, TextureHa
 
 use super::game_form::GameForm;
 use super::lists::{RowKey, icon_image, row_frame};
-use super::{Browse, GameFocusApp, dialog_frame};
+use super::{Browse, GameFocusApp, dialog_buttons, dialog_frame};
 use crate::engine::apps::{App, AppKind, CaptureError, NewApp, display_name};
 use crate::i18n::Text;
 use crate::system::autostart::{AutostartEntry, same_file};
@@ -159,7 +159,7 @@ impl GameFocusApp {
                         }
                     });
                 ui.add_space(12.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
+                dialog_buttons(ui, |ui: &mut Ui| {
                     if glyphs::button(ui, Glyph::Cross, self.text(Text::Close), Tone::Normal).clicked() {
                         close = true;
                     }
