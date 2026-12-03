@@ -80,7 +80,7 @@ impl GameFocusApp {
 
     /// Chooses an exe file for `target`, in a dialog owned by the window `frame` (so it stays above it; the window
     /// waits while it is open): a background app is added at once; a game's exe or launcher goes into the game
-    /// dialog, which a game's exe opens (and a cancelled first choice closes again).
+    /// dialog, which a game's exe opens (and a canceled first choice closes again).
     pub(super) fn browse(&mut self, target: Browse, frame: &eframe::Frame) {
         let picked: Option<PathBuf> = rfd::FileDialog::new().set_parent(frame).add_filter("exe", &["exe"]).pick_file();
         match target {

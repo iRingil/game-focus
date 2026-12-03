@@ -156,11 +156,11 @@ impl Tray {
             (exit.id().clone(), TrayCommand::Exit),
         ];
         let menu_ctx: egui::Context = ctx.clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
             if let Some((_, command)) = ids.iter().find(|(id, _)| *id == event.id) {
                 forward(&sender, &menu_ctx, *command);
             }
-        }));
+        })));
         Ok(Self { icon, open, auto, manual, close_all, start_all, exit, look, taskbar, commands })
     }
 

@@ -97,8 +97,8 @@ fn chip(ui: &mut Ui, text: &str, color: Color32) {
 }
 
 impl GameFocusApp {
-    /// One list: its heading with the add buttons, and below it a sunken well with its rows (or what to do while it
-    /// is empty) filling the rest of the column.
+    /// One list: a heading with the add buttons, and below it a sunken well that fills the rest of the column and
+    /// holds the rows (or, while there are none, what to do).
     pub(super) fn list(&mut self, ui: &mut Ui, kind: AppKind) {
         let (title, empty): (Text, Text) = match kind {
             AppKind::Background => (Text::BackgroundApps, Text::NoBackgroundApps),
@@ -252,8 +252,8 @@ impl GameFocusApp {
         if !field.has_focus() && !field.lost_focus() {
             field.request_focus();
         }
-        let cancelled: bool = ui.input(|input: &egui::InputState| input.key_pressed(egui::Key::Escape));
-        if cancelled {
+        let canceled: bool = ui.input(|input: &egui::InputState| input.key_pressed(egui::Key::Escape));
+        if canceled {
             self.renaming = None;
         } else if field.lost_focus() {
             let name: String = text.trim().to_owned();

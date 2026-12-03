@@ -127,8 +127,8 @@ impl HeldProcess {
 }
 
 /// Closes the app `group`: WM_CLOSE to each of its top-level windows (visible and hidden), then waits up to `grace`
-/// and terminates the processes still running. Only processes that are still the app's are touched: an id of the
-/// snapshot may have gone to another program since.
+/// and terminates the processes still running. Only processes that still belong to the app are touched: an id of
+/// the snapshot may have gone to another program since.
 ///
 /// # Errors
 ///
@@ -587,7 +587,7 @@ mod tests {
             if target.starts_with('\\') {
                 path.contains("\\windowsapps\\claude_") && path.ends_with(&target)
             } else {
-                crate::system::autostart::same_file(&group.exe_path, std::path::Path::new(&target))
+                crate::system::autostart::same_file(&group.exe_path, Path::new(&target))
             }
         };
         // `GAMEFOCUS_ONLY=<part of a path>` limits the run to the matching targets.

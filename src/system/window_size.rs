@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsIconic, IsZoomed, MINMAXINFO, SET_WINDOW_POS_FLAGS, SWP_NOSIZE, WINDOWPOS, WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING,
 };
 
-/// Id of the subclass among the window's subclasses.
+/// ID of the subclass among the window's subclasses.
 const SUBCLASS_ID: usize = 1;
 
 /// `SWP_STATECHANGED`: the size change comes with minimizing, maximizing or restoring (undocumented, in `WINDOWPOS`).

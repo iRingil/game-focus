@@ -175,7 +175,7 @@ fn collect_tasks(folder: &ITaskFolder, entries: &mut Vec<AutostartEntry>) -> win
             if !at_sign_in {
                 continue;
             }
-            let name: String = task.Name().map(|name: BSTR| name.to_string()).unwrap_or_default();
+            let name: String = task.Name().map(|name: BSTR| name.display().to_string()).unwrap_or_default();
             let Ok(actions) = definition.Actions() else { continue };
             let mut action_count: i32 = 0;
             actions.Count(&raw mut action_count)?;
@@ -194,11 +194,11 @@ fn collect_tasks(folder: &ITaskFolder, entries: &mut Vec<AutostartEntry>) -> win
                 let _ = exec.Arguments(&raw mut arguments);
                 let _ = exec.WorkingDirectory(&raw mut directory);
                 let lookup = |variable: &str| std::env::var(variable).ok();
-                let directory: String = expand_variables(&directory.to_string(), lookup);
+                let directory: String = expand_variables(&directory.display().to_string(), lookup);
                 entries.push(AutostartEntry {
                     source: Source::Task(name.clone()),
-                    program: PathBuf::from(expand_variables(path.to_string().trim_matches('"'), lookup)),
-                    arguments: arguments.to_string().trim().to_owned(),
+                    program: PathBuf::from(expand_variables(path.display().to_string().trim_matches('"'), lookup)),
+                    arguments: arguments.display().to_string().trim().to_owned(),
                     directory: (!directory.is_empty()).then(|| PathBuf::from(directory)),
                 });
             }
@@ -206,8 +206,9 @@ fn collect_tasks(folder: &ITaskFolder, entries: &mut Vec<AutostartEntry>) -> win
         let folders = folder.GetFolders(0)?;
         for index in 1..=folders.Count()? {
             let Ok(subfolder) = folders.get_Item(&VARIANT::from(index)) else { continue };
-            let is_microsoft: bool =
-                subfolder.Path().is_ok_and(|path: BSTR| path.to_string().eq_ignore_ascii_case(r"\Microsoft"));
+            let is_microsoft: bool = subfolder
+                .Path()
+                .is_ok_and(|path: BSTR| path.display().to_string().eq_ignore_ascii_case(r"\Microsoft"));
             if !is_microsoft {
                 collect_tasks(&subfolder, entries)?;
             }

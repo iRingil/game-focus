@@ -44,7 +44,7 @@ pub(crate) enum Phase {
         /// The game seen running.
         game: AppId,
     },
-    /// No game runs any more; the apps are started again once the restore delay has passed since `since`.
+    /// No game runs anymore; the apps are started again once the restore delay has passed since `since`.
     Restoring {
         /// When the last game was last seen gone.
         since: Instant,
