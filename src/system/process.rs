@@ -67,6 +67,15 @@ pub(crate) enum ProcessError {
 }
 
 impl ProcessError {
+    /// The reason as the user is told it: Windows' own text (in the language of Windows), without the name of the call.
+    pub(crate) fn reason(&self) -> String {
+        match self {
+            Self::Win32 { source, .. } => source.to_string(),
+            Self::Native { status, .. } => format!("NTSTATUS {status:#010x}"),
+            Self::BadData(what) => (*what).to_owned(),
+        }
+    }
+
     /// Wraps a Win32 error of `call`.
     fn win32(call: &'static str) -> impl FnOnce(windows::core::Error) -> Self {
         move |source: windows::core::Error| Self::Win32 { call, source }

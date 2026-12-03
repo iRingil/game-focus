@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use crate::i18n::Text;
+
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 /// The local time of day an event happened at.
@@ -34,6 +36,12 @@ impl std::fmt::Display for Clock {
 pub(crate) enum StartFailure {
     /// Its exe (or launcher) is not there: removed, renamed, its drive gone.
     Missing(PathBuf),
+    /// The path of its exe was never read.
+    NoExePath,
+    /// No desktop (Explorer) runs to give it ordinary rights.
+    NoDesktop,
+    /// The desktop (Explorer) runs with administrator rights, which it must not get.
+    DesktopElevated,
     /// Windows refused, with its message.
     Refused(String),
 }
@@ -64,14 +72,15 @@ pub(crate) enum EventKind {
     NotStarted(String, StartFailure),
     /// The worker ended by an internal error: nothing is watched any more.
     WatchingStopped,
-    /// Another problem, as its message (the database, the sign-in task, reading an app).
-    Problem(String),
+    /// Another problem (the database, the sign-in task, reading an app): its text and the values for its places (names,
+    /// and the reason as Windows or SQLite tell it).
+    Problem(Text, Vec<String>),
 }
 
 impl EventKind {
     /// Whether it is a failure (shown in red).
     pub(crate) fn is_failure(&self) -> bool {
-        matches!(self, Self::NotClosed(_) | Self::NotStarted(..) | Self::WatchingStopped | Self::Problem(_))
+        matches!(self, Self::NotClosed(_) | Self::NotStarted(..) | Self::WatchingStopped | Self::Problem(..))
     }
 }
 
