@@ -37,16 +37,12 @@ pub(crate) struct Palette {
     pub(crate) memory: Color32,
     /// Blue: Auto mode waiting, the background apps' share of memory (text and marks).
     pub(crate) blue: Color32,
-    /// Fill of the blue buttons (Play).
+    /// Fill of the blue buttons (Close all, Play, Add) and of a switch when on: everything interactive.
     pub(crate) blue_fill: Color32,
-    /// Text on the blue buttons.
+    /// Text on the blue buttons and the knob of a switch when on.
     pub(crate) on_blue: Color32,
     /// Lime: the apps are closed, memory freed (text and marks).
     pub(crate) lime: Color32,
-    /// Fill of the lime buttons (Close all) and the switch when on.
-    pub(crate) lime_fill: Color32,
-    /// Text on the lime buttons.
-    pub(crate) on_lime: Color32,
     /// Manual mode's state.
     pub(crate) gray: Color32,
     /// An app closed by GameFocus.
@@ -75,8 +71,6 @@ pub(crate) const DARK: Palette = Palette {
     blue_fill: Color32::from_rgb(0x7C, 0xC0, 0xFF),
     on_blue: Color32::from_rgb(0x06, 0x0B, 0x14),
     lime: Color32::from_rgb(0x9E, 0xF0, 0x1A),
-    lime_fill: Color32::from_rgb(0x9E, 0xF0, 0x1A),
-    on_lime: Color32::from_rgb(0x06, 0x0B, 0x14),
     gray: Color32::from_rgb(0xA0, 0xAC, 0xC2),
     amber: Color32::from_rgb(0xFF, 0xB4, 0x4A),
     red: Color32::from_rgb(0xFF, 0x76, 0x76),
@@ -100,8 +94,6 @@ pub(crate) const LIGHT: Palette = Palette {
     blue_fill: Color32::from_rgb(0x0A, 0x5C, 0xCC),
     on_blue: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     lime: Color32::from_rgb(0x2F, 0x7A, 0x00),
-    lime_fill: Color32::from_rgb(0x8C, 0xE0, 0x1C),
-    on_lime: Color32::from_rgb(0x0D, 0x15, 0x26),
     gray: Color32::from_rgb(0x55, 0x62, 0x7B),
     amber: Color32::from_rgb(0x9A, 0x55, 0x00),
     red: Color32::from_rgb(0xB8, 0x24, 0x24),
@@ -350,7 +342,7 @@ mod tests {
     fn texts_and_marks_have_enough_contrast() {
         for (name, p) in [("dark", &DARK), ("light", &LIGHT)] {
             let grounds: Vec<Color32> = vec![p.background, p.surface, p.well, p.raised, p.hover];
-            let pairs: [(&str, Color32, f64, Vec<Color32>); 12] = [
+            let pairs: [(&str, Color32, f64, Vec<Color32>); 11] = [
                 ("text", p.text, BODY, grounds.clone()),
                 ("muted", p.muted, SPOT, grounds.clone()),
                 ("blue", p.blue, SPOT, grounds.clone()),
@@ -359,7 +351,6 @@ mod tests {
                 ("amber", p.amber, SPOT, grounds.clone()),
                 ("red", p.red, SPOT, vec![p.background, p.surface]),
                 ("on blue", p.on_blue, CONTENT, vec![p.blue_fill]),
-                ("on lime", p.on_lime, CONTENT, vec![p.lime_fill]),
                 ("bar memory", p.memory, OUTLINE, vec![p.track]),
                 ("bar parts", p.blue, MARK, vec![p.track, p.memory, p.surface]),
                 ("line", p.line, OUTLINE, vec![p.well, p.background]),

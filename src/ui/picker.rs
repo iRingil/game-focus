@@ -200,7 +200,7 @@ impl GameFocusApp {
                     // A plus at the right end while hovered: the row adds the app.
                     let (slot, _): (Rect, egui::Response) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
                     if hovered {
-                        glyphs::paint(ui.painter(), slot.center(), Glyph::Plus, theme::palette(ui.ctx()).lime);
+                        glyphs::paint(ui.painter(), slot.center(), Glyph::Plus, theme::palette(ui.ctx()).blue);
                     }
                     ui.label(RichText::new(self.size_text(candidate.bytes)).font(theme::display(15.5)));
                     ui.with_layout(Layout::top_down(Align::Min), |ui: &mut Ui| {

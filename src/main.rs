@@ -11,6 +11,8 @@ mod system;
 mod ui;
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::anyhow;
 use eframe::egui;
@@ -115,7 +117,20 @@ fn main() -> anyhow::Result<()> {
                     show_ctx.request_repaint();
                 });
             }
-            Ok(Box::new(GameFocusApp::new(&ctx, AppParts { store, engine, tray, settings, apps, in_tray, visibility })))
+            // 7. Ctrl+C, Ctrl+Break, a closed console, logoff and shutdown (an IDE's Stop button sends Ctrl+C) quit as
+            // the tray's Exit does: the worker stops and the process exits normally.
+            let quit: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+            let quit_on_signal: Arc<AtomicBool> = Arc::clone(&quit);
+            let quit_ctx: egui::Context = ctx.clone();
+            if let Err(error) = ctrlc::set_handler(move || {
+                quit_on_signal.store(true, Ordering::Release);
+                quit_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                quit_ctx.request_repaint();
+            }) {
+                log::warn!("cannot handle Ctrl+C: {error}");
+            }
+            let parts: AppParts = AppParts { store, engine, tray, settings, apps, in_tray, visibility, quit };
+            Ok(Box::new(GameFocusApp::new(&ctx, parts)))
         }),
     )
     // `eframe::Error` isn't `Send + Sync`, so it can't go into `anyhow` directly.

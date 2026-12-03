@@ -37,7 +37,7 @@ impl GameFocusApp {
                         if glyphs::button(ui, Glyph::Play, self.text(Text::StartAll), Tone::Normal).clicked() {
                             self.engine.send(Command::StartAll);
                         }
-                        if glyphs::button(ui, Glyph::Stop, self.text(Text::CloseAll), Tone::Lime).clicked() {
+                        if glyphs::button(ui, Glyph::Stop, self.text(Text::CloseAll), Tone::Blue).clicked() {
                             self.engine.send(Command::CloseAll);
                         }
                     });
