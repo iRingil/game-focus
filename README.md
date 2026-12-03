@@ -85,7 +85,8 @@ your games, and GameFocus takes care of the rest: no closing and reopening by ha
   freed, apps started, failures in red), the recent ones in its tooltip; an app that couldn't be closed or started is
   also named in a Windows notification, and a missing exe is told as such.
 - **In the background.** The close button can hide GameFocus to the notification area, where its icon shows the mode
-  and whether apps are closed, and it can start with Windows, hidden there, without a UAC prompt each time.
+  and whether apps are closed, and it can start with Windows, hidden there, without a UAC prompt each time. It
+  comes back as it was left: hidden in the tray or shown, where the window was, at its size, maximized or not.
 - **Updates.** Once a day GameFocus asks GitHub whether a newer version is out, and tells you in a notification and
   in Settings → About, which has the link to download it (it can be turned off). About also has the links to the site,
   the source, feedback and the licenses.

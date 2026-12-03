@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::anyhow;
 use eframe::egui;
 
-use crate::engine::store::{Settings, Store};
+use crate::engine::store::{Settings, Store, WindowPlace};
 use crate::engine::{Engine, EngineSetup, apps};
 use crate::system::single_instance::{Claim, FirstInstance};
 use crate::system::{log_file, screen, sign_in};
@@ -100,19 +100,37 @@ fn main() -> anyhow::Result<()> {
     let store: Store = Store::open(&store_path)?;
     let settings: Settings = store.settings()?;
     let apps: Vec<apps::App> = store.apps()?;
+    // Hidden to the tray when GameFocus quit from there.
+    let in_tray: bool = in_tray
+        || store
+            .window_hidden()
+            .inspect_err(|error: &engine::store::StoreError| log::warn!("cannot read the window's state: {error}"))
+            .unwrap_or(false);
+    // Where the window was, if that place is still on a monitor.
+    let saved_place: Option<WindowPlace> = store
+        .window_place()
+        .inspect_err(|error: &engine::store::StoreError| log::warn!("cannot read the window's place: {error}"))
+        .ok()
+        .flatten()
+        .filter(|place: &WindowPlace| screen::title_bar_visible(place.left, place.top, place.width));
     // 3. The window.
     let icon: egui::IconData = egui::IconData {
         rgba: art::emblem(WINDOW_ICON_SIZE, art::BRAND),
         width: WINDOW_ICON_SIZE,
         height: WINDOW_ICON_SIZE,
     };
-    // Centered in the work area (the screen without the taskbar), as tall as fits.
-    let (position, size): (Option<[f32; 2]>, [f32; 2]) =
-        screen::work_area().map_or((None, WINDOW_SIZE), |work: screen::Area| {
+    // Where it was, or centered in the work area (the screen without the taskbar), as tall as fits.
+    let (position, size): (Option<[f32; 2]>, [f32; 2]) = match saved_place {
+        Some(place) => {
+            (Some([place.left, place.top]), [place.width.max(MIN_WINDOW_SIZE[0]), place.height.max(MIN_WINDOW_SIZE[1])])
+        }
+        None => screen::work_area().map_or((None, WINDOW_SIZE), |work: screen::Area| {
             let (position, size): ([f32; 2], [f32; 2]) = placement(work);
             (Some(position), size)
-        });
-    let mut viewport: egui::ViewportBuilder = egui::ViewportBuilder::default();
+        }),
+    };
+    let mut viewport: egui::ViewportBuilder =
+        egui::ViewportBuilder::default().with_maximized(saved_place.is_some_and(|place: WindowPlace| place.maximized));
     if let Some(position) = position {
         viewport = viewport.with_position(position);
     }
@@ -177,7 +195,18 @@ fn main() -> anyhow::Result<()> {
                 };
                 first.watch(show, quit_now(&quit, &ctx));
             }
-            let parts: AppParts = AppParts { store, engine, tray, settings, apps, in_tray, visibility, quit, log_path };
+            let parts: AppParts = AppParts {
+                store,
+                engine,
+                tray,
+                settings,
+                apps,
+                in_tray,
+                visibility,
+                quit,
+                log_path,
+                window_place: saved_place,
+            };
             Ok(Box::new(GameFocusApp::new(&ctx, parts)))
         }),
     )

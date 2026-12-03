@@ -114,6 +114,22 @@ pub(crate) struct Settings {
     pub(crate) check_updates: bool,
 }
 
+/// Where and how big the window was, in logical points: its normal (not maximized) place, and whether it was
+/// maximized.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowPlace {
+    /// Left edge of the window's frame.
+    pub(crate) left: f32,
+    /// Top edge of the window's frame.
+    pub(crate) top: f32,
+    /// Inner width.
+    pub(crate) width: f32,
+    /// Inner height.
+    pub(crate) height: f32,
+    /// Whether the window was maximized.
+    pub(crate) maximized: bool,
+}
+
 /// An app closed by GameFocus, with how to start it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ClosedApp {
@@ -363,6 +379,58 @@ impl Store {
         self.set_setting("last_update_check", &at.to_string())
     }
 
+    /// The window's place when GameFocus last quit; `None` if never stored or unreadable.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn window_place(&self) -> Result<Option<WindowPlace>, StoreError> {
+        let number = |key: &str| -> Result<Option<f32>, StoreError> {
+            Ok(self
+                .setting(key)?
+                .and_then(|value: String| value.parse::<f32>().ok())
+                .filter(|value: &f32| value.is_finite()))
+        };
+        let (Some(left), Some(top), Some(width), Some(height)) =
+            (number("window_left")?, number("window_top")?, number("window_width")?, number("window_height")?)
+        else {
+            return Ok(None);
+        };
+        let maximized: bool = self.setting("window_maximized")?.is_some_and(|value: String| value == "1");
+        Ok(Some(WindowPlace { left, top, width, height, maximized }))
+    }
+
+    /// Stores the window's place `place`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn save_window_place(&self, place: &WindowPlace) -> Result<(), StoreError> {
+        self.set_setting("window_left", &place.left.to_string())?;
+        self.set_setting("window_top", &place.top.to_string())?;
+        self.set_setting("window_width", &place.width.to_string())?;
+        self.set_setting("window_height", &place.height.to_string())?;
+        self.set_setting("window_maximized", if place.maximized { "1" } else { "0" })
+    }
+
+    /// Whether the window was hidden to the tray when GameFocus last quit.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn window_hidden(&self) -> Result<bool, StoreError> {
+        Ok(self.setting("window_hidden")?.is_some_and(|value: String| value == "1"))
+    }
+
+    /// Stores whether the window is hidden to the tray (`hidden`).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn save_window_hidden(&self, hidden: bool) -> Result<(), StoreError> {
+        self.set_setting("window_hidden", if hidden { "1" } else { "0" })
+    }
+
     /// The stored value of the setting `key`.
     fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {
         Ok(self
@@ -464,5 +532,19 @@ mod tests {
         assert_eq!(store.last_update_check().expect("read"), None);
         store.set_last_update_check(1_800_000_000).expect("stored");
         assert_eq!(store.last_update_check().expect("read"), Some(1_800_000_000));
+    }
+
+    /// The window's place and its hidden state come back as stored; before anything is stored, there is no place.
+    #[test]
+    fn keeps_the_window() {
+        let store: Store = Store::in_memory().expect("store");
+        assert_eq!(store.window_place().expect("read"), None);
+        assert!(!store.window_hidden().expect("read"));
+        let place: WindowPlace =
+            WindowPlace { left: -1200.5, top: 40.0, width: 1000.0, height: 600.25, maximized: true };
+        store.save_window_place(&place).expect("stored");
+        store.save_window_hidden(true).expect("stored");
+        assert_eq!(store.window_place().expect("read"), Some(place));
+        assert!(store.window_hidden().expect("read"));
     }
 }

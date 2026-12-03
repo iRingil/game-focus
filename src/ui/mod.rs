@@ -31,7 +31,7 @@ use picker::Picker;
 use crate::APP_NAME;
 use crate::engine::apps::{App, AppId, AppKind, NewApp};
 use crate::engine::event::{Event, EventKind};
-use crate::engine::store::{CloseAction, Settings, Store};
+use crate::engine::store::{CloseAction, Settings, Store, WindowPlace};
 use crate::engine::watcher::Mode;
 use crate::engine::{Busy, Command, Engine, Status};
 use crate::i18n::{Language, Text, fill};
@@ -126,6 +126,8 @@ pub(crate) struct GameFocusApp {
     removing: Option<AppId>,
     /// Whether the window is shown.
     visibility: Visibility,
+    /// Where the window is (its normal place while shown, and whether it is maximized), stored when GameFocus quits.
+    window_place: Option<WindowPlace>,
     /// Whether the worker was last told to measure memory.
     measuring: bool,
     /// Whether the native menus (the tray's) were last made dark; `None` before the first frame.
@@ -192,6 +194,8 @@ pub(crate) struct AppParts {
     pub(crate) quit: Arc<AtomicBool>,
     /// The log file, if it could be opened.
     pub(crate) log_path: Option<PathBuf>,
+    /// The window's place it was opened at, if it was stored.
+    pub(crate) window_place: Option<WindowPlace>,
 }
 
 impl GameFocusApp {
@@ -242,6 +246,7 @@ impl GameFocusApp {
             renaming: None,
             removing: None,
             visibility: parts.visibility,
+            window_place: parts.window_place,
             measuring: true,
             menus_dark: None,
             taskbar_changes,
@@ -437,6 +442,41 @@ impl GameFocusApp {
     }
 }
 
+impl GameFocusApp {
+    /// Follows the window's place while it is shown: its position and size while it is neither minimized nor
+    /// maximized, and whether it is maximized.
+    fn track_window(&mut self, ctx: &egui::Context) {
+        if !self.visibility.is_shown() {
+            return;
+        }
+        let (outer, inner, minimized, maximized): (Option<Rect>, Option<Rect>, bool, Option<bool>) =
+            ctx.input(|input: &egui::InputState| {
+                let viewport: &egui::ViewportInfo = input.viewport();
+                (viewport.outer_rect, viewport.inner_rect, viewport.minimized.unwrap_or(false), viewport.maximized)
+            });
+        if minimized {
+            return;
+        }
+        let maximized: bool = maximized.unwrap_or(false);
+        match (outer, inner) {
+            (Some(outer), Some(inner)) if !maximized => {
+                self.window_place = Some(WindowPlace {
+                    left: outer.min.x,
+                    top: outer.min.y,
+                    width: inner.width(),
+                    height: inner.height(),
+                    maximized: false,
+                });
+            }
+            _ => {
+                if let Some(place) = &mut self.window_place {
+                    place.maximized = maximized;
+                }
+            }
+        }
+    }
+}
+
 /// Holds the window of `frame` to its minimum size however it is resized; a failure is logged.
 fn keep_min_size(frame: &eframe::Frame) {
     use eframe::wgpu::rwh::{HasWindowHandle, RawWindowHandle, WindowHandle};
@@ -545,6 +585,7 @@ impl eframe::App for GameFocusApp {
             self.menus_dark = Some(dark);
             menu_theme::set_dark(dark);
         }
+        self.track_window(ctx);
         // Memory is measured while the window is shown and not minimized.
         let minimized: bool = ctx.input(|input: &egui::InputState| input.viewport().minimized.unwrap_or(false));
         let measure: bool = self.visibility.is_shown() && !minimized;
@@ -619,5 +660,13 @@ impl eframe::App for GameFocusApp {
 
     fn on_exit(&mut self) {
         self.engine.stop();
+        if let Some(place) = &self.window_place
+            && let Err(error) = self.store.save_window_place(place)
+        {
+            log::warn!("cannot save the window's place: {error}");
+        }
+        if let Err(error) = self.store.save_window_hidden(!self.visibility.is_shown()) {
+            log::warn!("cannot save the window's state: {error}");
+        }
     }
 }
