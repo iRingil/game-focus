@@ -189,15 +189,7 @@ impl OpenedProcess {
     ///
     /// Fails when Windows cannot give the path.
     fn exe_path(&self) -> Result<PathBuf, ProcessError> {
-        let mut buffer: Vec<u16> = vec![0; MAX_PATH_UNITS as usize];
-        let mut length: u32 = MAX_PATH_UNITS;
-        // SAFETY: `buffer` holds `length` UTF-16 units; `length` is a valid in/out pointer.
-        unsafe {
-            QueryFullProcessImageNameW(*self.handle, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &raw mut length)
-        }
-        .map_err(ProcessError::win32("QueryFullProcessImageNameW"))?;
-        let path: &[u16] = buffer.get(..length as usize).ok_or(ProcessError::BadData("path length"))?;
-        Ok(PathBuf::from(OsString::from_wide(path)))
+        image_path(*self.handle)
     }
 
     /// The command line the process was started with, repaired when the process overwrote it in memory.
@@ -378,6 +370,21 @@ impl OpenedProcess {
     }
 }
 
+/// Full path of the exe of the process `handle` (opened with at least `PROCESS_QUERY_LIMITED_INFORMATION`).
+///
+/// # Errors
+///
+/// Fails when Windows cannot give the path.
+fn image_path(handle: HANDLE) -> Result<PathBuf, ProcessError> {
+    let mut buffer: Vec<u16> = vec![0; MAX_PATH_UNITS as usize];
+    let mut length: u32 = MAX_PATH_UNITS;
+    // SAFETY: `buffer` holds `length` UTF-16 units; `length` is a valid in/out pointer; the caller's handle is open.
+    unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &raw mut length) }
+        .map_err(ProcessError::win32("QueryFullProcessImageNameW"))?;
+    let path: &[u16] = buffer.get(..length as usize).ok_or(ProcessError::BadData("path length"))?;
+    Ok(PathBuf::from(OsString::from_wide(path)))
+}
+
 /// Turns an `NTSTATUS` of `call` into a result.
 ///
 /// # Errors
@@ -477,6 +484,18 @@ impl ExeGroup {
     /// Fails when the process list or this process's session cannot be read.
     pub(crate) fn running_in_own_session() -> Result<Vec<Self>, ProcessError> {
         Ok(Self::group(&own_session_processes()?))
+    }
+
+    /// Whether the process `pid`, open as `handle` (with at least `PROCESS_QUERY_LIMITED_INFORMATION`), is still one of
+    /// this app: the same exe, in this desktop session. Process ids are reused: the id read in the snapshot may belong
+    /// to another program by now. While the caller holds `handle`, the id can't change hands, so what is read here
+    /// stays true for as long as the handle is held. Unreadable means no.
+    pub(crate) fn still_owns(&self, pid: u32, handle: HANDLE) -> bool {
+        let own_session: Result<u32, ProcessError> =
+            ProcessEntry { pid: std::process::id(), parent_pid: 0 }.session_id();
+        let session: Result<u32, ProcessError> = ProcessEntry { pid, parent_pid: 0 }.session_id();
+        let same_session: bool = matches!((own_session, session), (Ok(own), Ok(other)) if own == other);
+        same_session && image_path(handle).is_ok_and(|path: PathBuf| same_path(&path, &self.exe_path))
     }
 
     /// The memory the app's processes hold for themselves (private bytes, what closing it frees), in bytes; processes
@@ -596,6 +615,19 @@ mod tests {
         buffer[0] = 6;
         buffer[1] = 0x1000;
         assert_eq!(unicode_string_in(&buffer), None);
+    }
+
+    /// This process is owned by a group of its own exe, not by one of another exe.
+    #[test]
+    fn a_held_process_is_checked_by_its_exe() {
+        let own: OpenedProcess =
+            OpenedProcess::open(std::process::id(), PROCESS_QUERY_LIMITED_INFORMATION).expect("own process");
+        let exe: PathBuf = std::env::current_exe().expect("own exe");
+        let group = |exe_path: PathBuf| -> ExeGroup {
+            ExeGroup { exe_path, root_pid: std::process::id(), pids: vec![std::process::id()] }
+        };
+        assert!(group(exe.clone()).still_owns(std::process::id(), *own.handle));
+        assert!(!group(exe.with_file_name("other.exe")).still_owns(std::process::id(), *own.handle));
     }
 
     /// Reads the launch of every app in this session and times the polling; run by hand:
