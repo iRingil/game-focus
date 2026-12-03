@@ -1,6 +1,5 @@
 //! Settings and state in SQLite (`%LOCALAPPDATA%\GameFocus\GameFocus.sqlite`): the two lists, the settings, and the
-//! apps closed now with how to start them again — so a restart of GameFocus or of Windows during a game still knows
-//! what to bring back.
+//! apps closed now with how to start them again.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -111,6 +110,8 @@ pub(crate) struct Settings {
     pub(crate) close_action: CloseAction,
     /// The theme of the window.
     pub(crate) theme: ThemeChoice,
+    /// Whether GitHub is asked once a day for a newer version.
+    pub(crate) check_updates: bool,
 }
 
 /// An app closed by GameFocus, with how to start it again.
@@ -300,7 +301,7 @@ impl Store {
         Ok(())
     }
 
-    /// The settings; a missing language is that of Windows, saved right away, so it stays even if Windows' changes.
+    /// The settings; a missing language is that of Windows, saved right away.
     ///
     /// # Errors
     ///
@@ -325,7 +326,9 @@ impl Store {
             .unwrap_or_default();
         let theme: ThemeChoice =
             self.setting("theme")?.and_then(|key: String| ThemeChoice::from_key(&key)).unwrap_or_default();
-        Ok(Settings { mode, restore_delay, language, close_action, theme })
+        // On unless turned off.
+        let check_updates: bool = self.setting("check_updates")?.is_none_or(|value: String| value != "0");
+        Ok(Settings { mode, restore_delay, language, close_action, theme, check_updates })
     }
 
     /// Saves `settings`.
@@ -338,7 +341,26 @@ impl Store {
         self.set_setting("restore_delay", &settings.restore_delay.as_secs().to_string())?;
         self.set_setting("language", settings.language.key())?;
         self.set_setting("close_action", settings.close_action.key())?;
-        self.set_setting("theme", settings.theme.key())
+        self.set_setting("theme", settings.theme.key())?;
+        self.set_setting("check_updates", if settings.check_updates { "1" } else { "0" })
+    }
+
+    /// When the daily update check last got GitHub's answer, in seconds since 1970; `None` if never.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn last_update_check(&self) -> Result<Option<u64>, StoreError> {
+        Ok(self.setting("last_update_check")?.and_then(|value: String| value.parse::<u64>().ok()))
+    }
+
+    /// Remembers that the daily update check got GitHub's answer at `at` (seconds since 1970).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn set_last_update_check(&self, at: u64) -> Result<(), StoreError> {
+        self.set_setting("last_update_check", &at.to_string())
     }
 
     /// The stored value of the setting `key`.
@@ -428,14 +450,19 @@ mod tests {
         let first: Settings = store.settings().expect("settings");
         assert_eq!((first.mode, first.restore_delay), (Mode::Auto, DEFAULT_RESTORE_DELAY));
         assert_eq!(first.close_action, CloseAction::HideToTray);
+        assert!(first.check_updates, "on by default");
         let changed: Settings = Settings {
             mode: Mode::Manual,
             restore_delay: Duration::from_secs(40),
             language: Language::Russian,
             close_action: CloseAction::Quit,
             theme: ThemeChoice::Light,
+            check_updates: false,
         };
         store.save_settings(&changed).expect("saved");
         assert_eq!(store.settings().expect("settings"), changed);
+        assert_eq!(store.last_update_check().expect("read"), None);
+        store.set_last_update_check(1_800_000_000).expect("stored");
+        assert_eq!(store.last_update_check().expect("read"), Some(1_800_000_000));
     }
 }

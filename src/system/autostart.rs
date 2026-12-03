@@ -1,7 +1,4 @@
 //! Autostart entries of other programs: the `Run` registry keys, the Startup folders and Task Scheduler sign-in tasks.
-//!
-//! An app's autostart entry holds the switches that make it start quietly (to the tray), so it is the preferred way
-//! to start that app again.
 
 use std::fs::File;
 use std::os::windows::io::AsRawHandle;

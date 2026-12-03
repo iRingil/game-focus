@@ -34,7 +34,7 @@ if not defined ISCC_EXE (
 )
 echo Inno Setup: %ISCC_EXE%
 
-:: The version is read back from the executable's properties, the way the installer script does.
+:: The version is read back from the executable's properties.
 set "APP_VERSION="
 for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "$v = (Get-Item '%BUILT_EXE%').VersionInfo; '{0}.{1}.{2}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart"`) do set "APP_VERSION=%%v"
 echo App version: %APP_VERSION%

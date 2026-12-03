@@ -10,7 +10,7 @@ use crate::i18n::Text;
 use crate::ui::glyphs::{self, Glyph, Tone};
 use crate::ui::theme;
 
-/// Height of the top bar's content, in points: the tallest control, so everything centers on one line.
+/// Height of the top bar's content, in points: the tallest control.
 const TOP_BAR_HEIGHT: f32 = 40.0;
 
 /// Size of the brand emblem in the top bar, in points.
@@ -29,7 +29,17 @@ impl GameFocusApp {
             ui.add_space(4.0);
             glyphs::info(ui, self.text(Text::ModesInfo));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
-                if glyphs::button(ui, Glyph::Gear, self.text(Text::Settings), Tone::Normal).clicked() {
+                let settings: egui::Response = glyphs::button(ui, Glyph::Gear, self.text(Text::Settings), Tone::Normal);
+                // Marked while a newer version is out.
+                if self.update.newer() {
+                    glyphs::mark(ui, settings.rect);
+                }
+                let settings: egui::Response = if self.update.newer() {
+                    settings.on_hover_text(self.text(Text::UpdateAvailable))
+                } else {
+                    settings
+                };
+                if settings.clicked() {
                     self.settings_open = true;
                 }
                 if self.settings.mode == Mode::Manual {

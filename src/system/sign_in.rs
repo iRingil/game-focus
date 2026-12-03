@@ -1,6 +1,5 @@
 //! Starting GameFocus with Windows: a Task Scheduler task that starts it at the user's sign-in, hidden to the tray, with
-//! the highest rights the account has — so no UAC prompt at every sign-in. GameFocus always has those rights, which
-//! making and removing the task needs.
+//! the highest rights the account has.
 
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -17,7 +16,7 @@ use crate::system::com::Com;
 /// Command-line option: start with the window hidden to the tray (how the task starts GameFocus).
 pub(crate) const TRAY_OPTION: &str = "--tray";
 
-/// Process priority of the task, as Task Scheduler counts it: normal (its default of 7 is below normal).
+/// Process priority of the task, as Task Scheduler counts it: normal.
 const TASK_PRIORITY: i32 = 4;
 
 /// A failure to read or change the task.
@@ -77,7 +76,7 @@ impl SignInTask {
             principal.SetUserId(&account)?;
             principal.SetLogonType(TASK_LOGON_INTERACTIVE_TOKEN)?;
             principal.SetRunLevel(TASK_RUNLEVEL_HIGHEST)?;
-            // A task's defaults would skip it on battery and stop it after three days.
+            // Runs on battery too, without a time limit.
             let settings = task.Settings()?;
             settings.SetDisallowStartIfOnBatteries(VARIANT_FALSE)?;
             settings.SetStopIfGoingOnBatteries(VARIANT_FALSE)?;

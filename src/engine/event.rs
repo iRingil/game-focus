@@ -40,7 +40,7 @@ pub(crate) enum StartFailure {
     NoExePath,
     /// No desktop (Explorer) runs to give it ordinary rights.
     NoDesktop,
-    /// The desktop (Explorer) runs with administrator rights, which it must not get.
+    /// The desktop (Explorer) runs with administrator rights.
     DesktopElevated,
     /// Windows refused, with its message.
     Refused(String),
@@ -70,6 +70,13 @@ pub(crate) enum EventKind {
     NotClosed(Vec<String>),
     /// An app or game did not start: its name and why.
     NotStarted(String, StartFailure),
+    /// A newer version of GameFocus is published.
+    UpdateAvailable {
+        /// Its version, "1.3.0".
+        version: String,
+        /// Its release page.
+        url: String,
+    },
     /// The worker ended by an internal error: nothing is watched anymore.
     WatchingStopped,
     /// Another problem (the database, the sign-in task, reading an app): its text and the values for its places (names,

@@ -1,9 +1,8 @@
 //! The look: two palettes (dark and light) taken from the icon's artwork (ink navy, electric blue, neon lime), Windows'
 //! own fonts (Bahnschrift for the state and figures, Segoe UI for the rest), spacing, and the neon glow of the state.
 //!
-//! The theme follows Windows' app theme (Auto) or is fixed to dark or light. Following Windows costs nothing: Windows
-//! tells every window when its theme changes (`WM_SETTINGCHANGE`), winit turns that into a theme event and egui picks
-//! the matching visuals; nothing is polled. Every text and mark color is checked by APCA (tests below).
+//! The theme follows Windows' app theme (Auto) or is fixed to dark or light. Every text and mark color is checked by
+//! APCA (tests below).
 
 use std::sync::Arc;
 

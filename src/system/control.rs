@@ -127,15 +127,13 @@ impl HeldProcess {
 }
 
 /// Closes the app `group`: WM_CLOSE to each of its top-level windows (visible and hidden), then waits up to `grace`
-/// and terminates the processes still running. Only processes that still belong to the app are touched: an id of
-/// the snapshot may have gone to another program since.
+/// and terminates the processes still running. Only processes that still belong to the app are touched.
 ///
 /// # Errors
 ///
 /// Fails when a process still running cannot be terminated.
 pub(crate) fn close(group: &ExeGroup, grace: Duration) -> Result<CloseOutcome, ProcessError> {
-    // 1. Hold the processes, so the ids stay theirs until we are done, and keep those still of this app (same exe,
-    // same session). Those already gone, or whose id another program has by now, are left alone.
+    // 1. Hold the processes and keep those still of this app (same exe, same session).
     let access: PROCESS_ACCESS_RIGHTS = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
     let held: Vec<HeldProcess> = group
         .pids
@@ -173,7 +171,7 @@ pub(crate) fn close(group: &ExeGroup, grace: Duration) -> Result<CloseOutcome, P
     Ok(if terminated == 0 { CloseOutcome::Closed } else { CloseOutcome::Terminated { count: terminated } })
 }
 
-/// Closes all `groups` at once (one thread each), so the whole closing takes one grace period, not one per app.
+/// Closes all `groups` at once, one thread each.
 /// The results come in the order of `groups`.
 pub(crate) fn close_all(groups: &[ExeGroup], grace: Duration) -> Vec<Result<CloseOutcome, ProcessError>> {
     thread::scope(|scope: &thread::Scope<'_, '_>| {
@@ -286,9 +284,8 @@ impl Launch {
         }
     }
 
-    /// What Windows' refusal `error` to start the app means: no such program (or folder to start it in), told apart
-    /// as the user can do something about it, or another refusal. Nothing is checked before starting: the file could
-    /// go between the check and the start; Windows' answer is the one that counts.
+    /// What Windows' refusal `error` to start the app means: no such program (or folder to start it in), or another
+    /// refusal.
     fn refused(&self, error: windows::core::Error) -> StartError {
         let is = |code: WIN32_ERROR| -> bool { error.code() == code.to_hresult() };
         if is(ERROR_DIRECTORY) {
@@ -369,8 +366,7 @@ impl Launch {
 
 /// A primary token with the rights of the signed-in user's desktop: a copy of the shell's (Explorer's) token.
 ///
-/// The shell is checked to give ordinary rights: an Explorer restarted with administrator rights (from an elevated
-/// Task Manager) would pass them on. Where UAC is off, every program of the administrator has them anyway.
+/// An elevated shell token is refused while GameFocus's own rights come from UAC.
 ///
 /// # Errors
 ///

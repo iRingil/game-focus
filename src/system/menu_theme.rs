@@ -1,8 +1,7 @@
 //! The theme of the process's native menus (the tray icon's menu): dark or light, as the window.
 //!
-//! Windows draws popup menus dark only when the process asks with `SetPreferredAppMode` (uxtheme ordinal 135) and
-//! refreshes them with `FlushMenuThemes` (ordinal 136). Both are undocumented but stable since Windows 10 1903, and
-//! widely used (Chromium, Firefox, muda's menu bars); when they are missing, menus simply stay light.
+//! The mode is set with `SetPreferredAppMode` (uxtheme ordinal 135) and the menus refreshed with `FlushMenuThemes`
+//! (ordinal 136); where they are missing, menus stay light.
 
 use windows::Win32::Foundation::{FARPROC, HMODULE};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};

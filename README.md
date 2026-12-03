@@ -86,6 +86,9 @@ your games, and GameFocus takes care of the rest: no closing and reopening by ha
   also named in a Windows notification, and a missing exe is told as such.
 - **In the background.** The close button can hide GameFocus to the notification area, where its icon shows the mode
   and whether apps are closed, and it can start with Windows, hidden there, without a UAC prompt each time.
+- **Updates.** Once a day GameFocus asks GitHub whether a newer version is out, and tells you in a notification and
+  in Settings → About, which has the link to download it (it can be turned off). About also has the links to the site,
+  the source, feedback and the licenses.
 - **Two languages.** English and Russian.
 - **Light and dark themes**, or the one Windows uses.
 
@@ -119,8 +122,13 @@ and asks whether to delete the settings and the lists as well.
 
 ## Privacy
 
-GameFocus has no network access at all: no accounts, telemetry, ads, analytics or update checks. To do its job it
-reads, on this PC only:
+GameFocus has no accounts, telemetry, ads or analytics. The only thing it sends is a daily check for updates, which
+you can turn off:
+
+- **GitHub** (`api.github.com`): once a day, a request for the latest release of this repository, to tell you when a
+  new version is out (Settings → Check for updates turns it off), and when you click About → Check for updates.
+
+To do its job it reads, on this PC only:
 
 - **The programs running in your Windows session:** their exe paths, command lines, working folders and rights, to
   find your games and background apps and to start the closed ones again the way they ran.

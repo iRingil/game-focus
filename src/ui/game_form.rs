@@ -15,7 +15,7 @@ use crate::ui::theme;
 /// Width of the game dialog, in points.
 const FORM_WIDTH: f32 = 620.0;
 
-/// Width of the labels' column, in points (a longer label, as the launcher switch's, runs past it).
+/// Width of the labels' column, in points.
 const LABEL_WIDTH: f32 = 110.0;
 
 /// Height of a row, in points.
@@ -81,7 +81,7 @@ impl GameForm {
     }
 }
 
-/// The path typed in a field: without surrounding spaces and quotes (as copied from Explorer).
+/// The path typed in a field: without surrounding spaces and quotes.
 fn path_of(text: &str) -> PathBuf {
     PathBuf::from(text.trim().trim_matches('"'))
 }

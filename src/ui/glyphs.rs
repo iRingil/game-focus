@@ -1,5 +1,5 @@
 //! Painted glyphs and the widgets built from them: buttons with a glyph and a label, the info mark with its tooltip,
-//! the on/off switch. Glyphs are drawn with shapes, not font glyphs: egui's fallback emoji render as colored boxes.
+//! the on/off switch. Glyphs are drawn with shapes.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
@@ -40,7 +40,7 @@ pub(crate) enum Glyph {
 pub(crate) enum Tone {
     /// An ordinary button: raised, with a rim.
     Normal,
-    /// A main action (Close all, Play, Add): blue, as everything interactive; lime only tells memory freed.
+    /// A main action (Close all, Play, Add): blue.
     Blue,
 }
 
@@ -148,6 +148,14 @@ pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Resp
         }
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A dot in the top right corner of the control in `rect`.
+pub(crate) fn mark(ui: &Ui, rect: Rect) {
+    let palette: &theme::Palette = theme::palette(ui.ctx());
+    let center: Pos2 = pos2(rect.right() - 3.0, rect.top() + 3.0);
+    ui.painter().circle_filled(center, 5.0, palette.background);
+    ui.painter().circle_filled(center, 3.5, palette.blue);
 }
 
 /// The info mark: an `i` in a circle; hovering it, or reaching it with Tab, shows `text`.

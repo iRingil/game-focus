@@ -1,6 +1,6 @@
 //! Build script: embeds the icon (`assets/icon.ico`), the product name and the manifest into `GameFocus.exe`.
 //!
-//! The manifest asks for administrator rights (GameFocus closes apps that run with them) and per-monitor DPI.
+//! The manifest asks for administrator rights and per-monitor DPI.
 
 /// The manifest: administrator rights, per-monitor DPI awareness, Windows 10/11, the modern common controls.
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -35,7 +35,7 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 /// Writes the resources: the icon, the names, the manifest.
 fn main() -> std::io::Result<()> {
     println!("cargo:rerun-if-changed=assets/icon.ico");
-    // The DLLs the exe imports are looked for in System32 only, not beside it: GameFocus runs as administrator.
+    // The DLLs the exe imports are looked for in System32 only, not beside it.
     println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     winresource::WindowsResource::new()
         .set_icon("assets/icon.ico")

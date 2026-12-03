@@ -1,11 +1,8 @@
-//! One GameFocus per Windows session: the first instance owns a named event; a second one (started from the Start menu
-//! while the first hides in the tray) signals it, so the first shows its window, and exits. Two instances would close
-//! and start the same apps twice.
+//! One GameFocus per Windows session: the first instance owns a named event; a second one signals it, so the first
+//! shows its window, and exits.
 //!
-//! The first instance also holds a named mutex while it runs and waits on a second event that asks it to quit: the
-//! installer and the uninstaller (`infrastructure/inno/GameFocus.iss`) signal it and wait for the mutex to go, as
-//! Windows' Restart Manager can't close a window that hides to the tray. GameFocus and its installer both run as
-//! administrator, so the objects keep Windows' default security.
+//! The first instance also holds a named mutex while it runs and waits on a second event that asks it to quit (the
+//! installer and the uninstaller signal it and wait for the mutex to go).
 
 use std::thread;
 
@@ -21,7 +18,7 @@ const NAMES: Names = Names {
     running: w!("Local\\iRingil.GameFocus.Running"),
 };
 
-/// Names of the named objects (the tests use their own, so a running GameFocus doesn't disturb them).
+/// Names of the named objects.
 #[derive(Debug, Clone, Copy)]
 struct Names {
     /// Event another instance signals to have the window shown.
@@ -100,8 +97,7 @@ fn claim_named(names: Names) -> windows::core::Result<Claim> {
 
 impl FirstInstance {
     /// Calls `show` on a thread of its own each time another instance starts, and `quit` each time the installer
-    /// asks GameFocus to quit. The thread keeps the named objects until the process ends: the running mark must
-    /// outlast the window, as the program file stays in use until then.
+    /// asks GameFocus to quit. The thread keeps the named objects until the process ends.
     pub(crate) fn watch(self, show: impl Fn() + Send + 'static, quit: impl Fn() + Send + 'static) {
         let spawned: std::io::Result<thread::JoinHandle<()>> =
             thread::Builder::new().name(String::from("single-instance")).spawn(move || self.wait(&show, &quit));

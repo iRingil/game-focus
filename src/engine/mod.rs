@@ -6,6 +6,7 @@
 pub(crate) mod apps;
 pub(crate) mod event;
 pub(crate) mod store;
+pub(crate) mod update;
 pub(crate) mod watcher;
 
 use std::collections::HashMap;
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 use crate::engine::apps::{App, AppId, AppKind};
 use crate::engine::event::{Event, EventKind, StartFailure};
 use crate::engine::store::{ClosedApp, Store};
+use crate::engine::update::{Check, Outcome};
 use crate::engine::watcher::{Mode, Phase, Step, Watcher};
 use crate::i18n::{Language, Text, fill};
 use crate::system::autostart::{AutostartEntry, file_key};
@@ -26,6 +28,15 @@ use crate::system::process::{ExeGroup, LaunchInfo, MemoryUse, ProcessError};
 
 /// How often the running processes are checked.
 const POLL: Duration = Duration::from_secs(5);
+
+/// Wait after the start before the first daily update check.
+const UPDATE_CHECK_DELAY: Duration = Duration::from_secs(10);
+
+/// How often the daily update check runs, in seconds.
+const UPDATE_PERIOD_SECONDS: u64 = 24 * 60 * 60;
+
+/// Wait before trying a failed update check again.
+const UPDATE_RETRY: Duration = Duration::from_secs(60 * 60);
 
 /// How long a closing app may take before it is terminated.
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
@@ -41,13 +52,15 @@ pub(crate) enum Command {
     RestoreDelay(Duration),
     /// The language changed (for notifications).
     Language(Language),
+    /// The daily update check was turned on or off.
+    UpdateChecks(bool),
     /// Close the running background apps (Manual mode).
     CloseAll,
     /// Start every background app that isn't running (Manual mode).
     StartAll,
     /// Start a game.
     Play(AppId),
-    /// Measure the memory (the window is shown) or not (it is hidden: nobody sees the figures).
+    /// Measure the memory (the window is shown) or not.
     Measure(bool),
     /// Check the processes now (the window was opened).
     Refresh,
@@ -114,11 +127,13 @@ pub(crate) struct EngineSetup {
     pub(crate) restore_delay: Duration,
     /// The language of notifications.
     pub(crate) language: Language,
+    /// Whether GitHub is asked once a day for a newer version.
+    pub(crate) check_updates: bool,
 }
 
 impl Engine {
     /// Starts the worker with its own connection to the database at `store_path`; `wake` is called after each status
-    /// report, so the window handles it even while hidden.
+    /// report.
     ///
     /// # Errors
     ///
@@ -200,8 +215,7 @@ struct Worker {
     language: Language,
     /// Auto mode's state; `None` in Manual mode.
     watcher: Option<Watcher>,
-    /// File ids of the exe paths seen since the processes were last read, so one check opens each file once; emptied at
-    /// each reading, so it holds only exes running now and an exe replaced by an update is read again.
+    /// File ids of the exe paths seen since the processes were last read; emptied at each reading.
     file_ids: HashMap<PathBuf, Option<FileKey>>,
     /// Notifications of failures.
     notifier: Notifier,
@@ -215,8 +229,16 @@ struct Worker {
     measure: bool,
     /// The memory each closed app held when GameFocus closed it, in bytes (not known after a restart of GameFocus).
     freed: HashMap<AppId, u64>,
-    /// The game seen running at the last check, so its coming and going is told once.
+    /// The game seen running at the last check.
     playing: Option<AppId>,
+    /// Whether GitHub is asked once a day for a newer version.
+    check_updates: bool,
+    /// When the worker started.
+    started_at: Instant,
+    /// The daily update check while it runs.
+    update_check: Option<Check>,
+    /// When a failed update check is tried again.
+    update_retry_at: Option<Instant>,
 }
 
 /// What identifies a file across its names (hard links): its volume serial number and file index.
@@ -240,6 +262,10 @@ impl Worker {
             measure: true,
             freed: HashMap::new(),
             playing: None,
+            check_updates: setup.check_updates,
+            started_at: Instant::now(),
+            update_check: None,
+            update_retry_at: None,
         };
         worker.set_mode(setup.mode);
         worker
@@ -252,6 +278,7 @@ impl Worker {
             let now: Instant = Instant::now();
             if now >= next_check {
                 self.check();
+                self.check_updates_daily();
                 next_check = Instant::now().checked_add(self.poll_interval()).unwrap_or_else(Instant::now);
             }
             let wait: Duration = next_check.saturating_duration_since(Instant::now());
@@ -286,6 +313,7 @@ impl Worker {
                 }
             }
             Command::Language(language) => self.language = language,
+            Command::UpdateChecks(on) => self.check_updates = on,
             Command::CloseAll => self.close_apps(),
             Command::StartAll => self.start_all(),
             Command::Play(id) => self.play(id),
@@ -510,6 +538,49 @@ impl Worker {
         }
     }
 
+    /// The daily update check, on a thread of its own: [`UPDATE_CHECK_DELAY`] after the start, then a day after the last
+    /// answer (stored in the database); a failure is tried again an hour later. A newer version gives a notification
+    /// and an event.
+    fn check_updates_daily(&mut self) {
+        if let Some(check) = &self.update_check {
+            let Some(result) = check.result() else { return };
+            self.update_check = None;
+            match result {
+                Ok(outcome) => {
+                    if let Err(error) = self.store.set_last_update_check(unix_seconds()) {
+                        log::warn!("cannot remember the update check: {error}");
+                    }
+                    if let Outcome::Newer { version, url } = outcome {
+                        self.notifier.show(&fill(self.language.text(Text::UpdateAvailable), &[&version]));
+                        self.tell(EventKind::UpdateAvailable { version, url });
+                    }
+                }
+                Err(error) => {
+                    log::info!("update check failed, trying again in an hour: {error}");
+                    self.update_retry_at = Instant::now().checked_add(UPDATE_RETRY);
+                }
+            }
+            return;
+        }
+        if !self.check_updates
+            || self.started_at.elapsed() < UPDATE_CHECK_DELAY
+            || self.update_retry_at.is_some_and(|at: Instant| Instant::now() < at)
+        {
+            return;
+        }
+        let last: Option<u64> = self
+            .store
+            .last_update_check()
+            .inspect_err(|error: &store::StoreError| log::warn!("cannot read the last update check: {error}"))
+            .ok()
+            .flatten();
+        if last.is_some_and(|last: u64| unix_seconds().saturating_sub(last) < UPDATE_PERIOD_SECONDS) {
+            return;
+        }
+        self.update_retry_at = None;
+        self.update_check = Some(Check::start());
+    }
+
     /// The name of the app `id`, if it is listed.
     fn name_of(&self, id: AppId) -> Option<String> {
         self.apps.iter().find(|app: &&App| app.id == id).map(|app: &App| app.name.clone())
@@ -573,6 +644,13 @@ impl Worker {
             }
         }
     }
+}
+
+/// Seconds since 1970 now (0 if the clock is before it).
+fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since: Duration| since.as_secs())
 }
 
 /// Why starting failed, as the status bar tells it.

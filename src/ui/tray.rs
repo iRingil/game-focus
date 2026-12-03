@@ -15,7 +15,7 @@ use crate::system::taskbar::TaskbarTheme;
 use crate::ui::art;
 use crate::ui::theme;
 
-/// Size of the tray icon image, in pixels (Windows scales it to the tray).
+/// Size of the tray icon image, in pixels.
 const ICON_SIZE: u32 = 32;
 
 /// What the user asked for through the tray icon.

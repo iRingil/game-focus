@@ -1,21 +1,52 @@
-//! Opening a file with the program Windows has for it (the log in the text editor).
+//! Opening a file, a folder or a web link through Windows Explorer, with the user's ordinary rights.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, w};
+use crate::system::control::Launch;
 
-/// What `ShellExecuteW` returns above on success.
-const SHELL_EXECUTE_OK: isize = 32;
+/// Full path of Windows Explorer.
+fn explorer() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+        .join("explorer.exe")
+}
 
-/// Opens `path` with its program; a failure is logged.
+/// Opens `path` (a file with its program, a folder in Explorer) with the user's ordinary rights; a failure is logged.
 pub(crate) fn open(path: &Path) {
-    let file: HSTRING = HSTRING::from(path.as_os_str());
-    // SAFETY: NUL-terminated strings that outlive the call; no owner window.
-    let result: windows::Win32::Foundation::HINSTANCE =
-        unsafe { ShellExecuteW(None, w!("open"), &file, None, None, SW_SHOWNORMAL) };
-    if (result.0 as isize) <= SHELL_EXECUTE_OK {
-        log::warn!("cannot open {} (code {})", path.display(), result.0 as isize);
+    let quoted: String = format!("\"{}\"", path.display());
+    if let Err(error) = Launch::given(&explorer(), &quoted, false).start() {
+        log::warn!("cannot open {}: {error}", path.display());
+    }
+}
+
+/// Opens the web link `url` in the default browser with the user's ordinary rights; anything but an `https` link
+/// without spaces or quotes is refused.
+pub(crate) fn open_link(url: &str) {
+    if !is_web_link(url) {
+        log::warn!("not opening {url:?}: not a web link");
+        return;
+    }
+    if let Err(error) = Launch::given(&explorer(), url, false).start() {
+        log::warn!("cannot open {url}: {error}");
+    }
+}
+
+/// Whether `url` is an `https` link with nothing Explorer could read as more arguments.
+fn is_web_link(url: &str) -> bool {
+    url.starts_with("https://") && !url.chars().any(|c: char| c.is_whitespace() || c == '"')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only plain https links pass.
+    #[test]
+    fn only_web_links_are_opened() {
+        assert!(is_web_link("https://github.com/iRingil/game-focus"));
+        assert!(!is_web_link("http://example.com"));
+        assert!(!is_web_link(r"C:\Windows\System32\calc.exe"));
+        assert!(!is_web_link("https://example.com\" C:\\evil.exe"));
+        assert!(!is_web_link("https://example.com /x"));
     }
 }

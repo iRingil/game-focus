@@ -1,6 +1,6 @@
 name: Test
 
-# The tests call the Windows API (processes, version resources, icons), so they run on Windows.
+# Runs on Windows.
 on:
   push:
     branches: [ "main" ]
@@ -41,7 +41,7 @@ jobs:
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-llvm-cov@0.9.1
-      # The logic is unit-tested; the window (src/ui, main.rs) is checked by hand, so it is left out of the total.
+      # Coverage of the logic: src/ui and main.rs are left out.
       - name: Test with coverage
         run: cargo llvm-cov --locked --ignore-filename-regex "src[\\/](ui[\\/]|main\.rs)" --json --summary-only --output-path coverage.json
       - name: Read the total coverage

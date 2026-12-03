@@ -4,6 +4,7 @@
 //! The close button hides the window to the tray or quits, as set; the tray's Exit always quits. The window's thread
 //! also keeps the tray icon up to date, even while the window is hidden.
 
+mod about;
 pub(crate) mod art;
 mod game_form;
 pub(crate) mod glyphs;
@@ -45,7 +46,7 @@ use crate::ui::tray::{Tray, TrayCommand, TrayLook};
 /// How often the window redraws while it counts down or works, even without input.
 const REFRESH: Duration = Duration::from_secs(1);
 
-/// How long after its first frame was drawn a window started to the tray hides itself (eframe shows it right after).
+/// How long after its first frame was drawn a window started to the tray hides itself.
 const HIDE_AFTER_FIRST_FRAME: Duration = Duration::from_millis(100);
 
 /// How often the hiding thread looks whether the first frame was drawn.
@@ -54,7 +55,7 @@ const FIRST_FRAME_POLL: Duration = Duration::from_millis(20);
 /// How long the hiding thread waits for the first frame at most.
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Size of app icons as read from the exe, in pixels (drawn smaller, sharp on high-DPI screens).
+/// Size of app icons as read from the exe, in pixels.
 const ICON_PIXELS: u32 = 32;
 
 /// Size of app icons in the lists, in points.
@@ -89,6 +90,12 @@ pub(crate) struct GameFocusApp {
     picker: Option<Picker>,
     /// Whether the settings dialog is open.
     settings_open: bool,
+    /// Whether the About dialog is open.
+    about_open: bool,
+    /// The emblem of the About dialog, drawn when it first opens.
+    about_logo: Option<TextureHandle>,
+    /// The update check shown in About (asked there, or found by the worker's daily check).
+    update: about::UpdateState,
     /// What happened, oldest first (the status bar shows the last ones).
     events: Vec<Event>,
     /// The log file, opened from the status bar.
@@ -139,7 +146,7 @@ enum Browse {
 }
 
 /// Whether the window is shown, set where it is hidden (to the tray) or shown again; shared with the threads that
-/// do so. egui doesn't tell a hidden window from a shown one.
+/// do so.
 #[derive(Debug, Clone)]
 pub(crate) struct Visibility(Arc<AtomicBool>);
 
@@ -192,11 +199,11 @@ impl GameFocusApp {
     pub(crate) fn new(ctx: &egui::Context, parts: AppParts) -> Self {
         theme::apply(ctx, parts.settings.theme);
         let drawn: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
-        // Without a tray icon nothing could bring a hidden window back: it stays shown then.
+        // Without a tray icon the window stays shown.
         if parts.in_tray && parts.tray.is_some() {
             hide_after_first_frame(ctx, Arc::clone(&drawn), parts.visibility.clone());
         }
-        // The taskbar's theme changes rarely; a thread sleeps until it does and wakes the window then.
+        // A thread waits for changes of the taskbar's theme and wakes the window.
         let (taskbar_sender, taskbar_changes): (Sender<TaskbarTheme>, Receiver<TaskbarTheme>) = mpsc::channel();
         let taskbar_ctx: egui::Context = ctx.clone();
         TaskbarTheme::watch(move |theme: TaskbarTheme| {
@@ -217,6 +224,9 @@ impl GameFocusApp {
             starts_with_windows: SignInTask::exists(),
             picker: None,
             settings_open: false,
+            about_open: false,
+            about_logo: None,
+            update: about::UpdateState::default(),
             events: vec![Event::now(EventKind::Started)],
             log_path: parts.log_path,
             worker_lost: false,
@@ -427,8 +437,7 @@ impl GameFocusApp {
     }
 }
 
-/// Holds the window of `frame` to its minimum size however it is resized; a failure is logged (the window then only
-/// keeps it while dragged).
+/// Holds the window of `frame` to its minimum size however it is resized; a failure is logged.
 fn keep_min_size(frame: &eframe::Frame) {
     use eframe::wgpu::rwh::{HasWindowHandle, RawWindowHandle, WindowHandle};
     let window: Option<windows::Win32::Foundation::HWND> =
@@ -446,9 +455,7 @@ fn keep_min_size(frame: &eframe::Frame) {
 /// Height of the row of buttons at the bottom of a dialog, in points: a button's.
 const DIALOG_BUTTONS_HEIGHT: f32 = 36.0;
 
-/// The row of buttons at the bottom of a dialog, laid out by `add` from the right, as tall as a button. A layout that
-/// took the rest of the dialog (`with_layout`) would center the buttons in the height the dialog had before, leaving
-/// empty space above and below them.
+/// The row of buttons at the bottom of a dialog, laid out by `add` from the right, as tall as a button.
 fn dialog_buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let size: Vec2 = Vec2::new(ui.available_width(), DIALOG_BUTTONS_HEIGHT);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add);
@@ -473,9 +480,7 @@ fn dialog_frame(palette: &theme::Palette) -> Frame {
         .shadow(egui::Shadow { offset: [0, 10], blur: 40, spread: 0, color: Color32::from_black_alpha(palette.shadow) })
 }
 
-/// Hides the window once eframe has shown it: eframe makes it visible after painting the first frame, whatever it was
-/// told during that frame, and draws no further frame by itself; a command from another thread with a repaint gets
-/// through, as the tray's and a second start's do.
+/// Hides the window from another thread once its first frame was drawn.
 fn hide_after_first_frame(ctx: &egui::Context, drawn: Arc<AtomicBool>, visibility: Visibility) {
     let ctx: egui::Context = ctx.clone();
     let spawned: std::io::Result<std::thread::JoinHandle<()>> =
@@ -502,6 +507,13 @@ impl eframe::App for GameFocusApp {
             self.status = status;
         }
         for event in self.engine.new_events() {
+            // The daily check found a newer version: About shows it, the Settings button is marked.
+            if let EventKind::UpdateAvailable { version, url } = &event.kind {
+                self.update = about::UpdateState::Done(Ok(crate::engine::update::Outcome::Newer {
+                    version: version.clone(),
+                    url: url.clone(),
+                }));
+            }
             self.note(event);
         }
         // The worker ends only when told to, or by a bug (its panic is in the log).
@@ -533,7 +545,7 @@ impl eframe::App for GameFocusApp {
             self.menus_dark = Some(dark);
             menu_theme::set_dark(dark);
         }
-        // Memory is measured only while someone can see it: the window shown and not minimized.
+        // Memory is measured while the window is shown and not minimized.
         let minimized: bool = ctx.input(|input: &egui::InputState| input.viewport().minimized.unwrap_or(false));
         let measure: bool = self.visibility.is_shown() && !minimized;
         if measure != self.measuring {
@@ -597,10 +609,12 @@ impl eframe::App for GameFocusApp {
         self.picker_dialog(&ctx);
         self.game_form_dialog(&ctx);
         self.settings_dialog(&ctx);
+        self.about_dialog(&ctx);
         self.remove_dialog(&ctx);
         if let Some(target) = self.browse_for.take() {
             self.browse(target, frame);
         }
+        about::open_links(&ctx);
     }
 
     fn on_exit(&mut self) {

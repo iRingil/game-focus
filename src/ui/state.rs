@@ -56,7 +56,7 @@ impl GameFocusApp {
 
     /// The memory bar and its legend: Windows and the other apps, the running background apps (blue, glowing), and
     /// while apps are closed what closing them freed (lime outline), then the free memory. Each part tells its name
-    /// and size on hover, and the legend below names them all, as the parts may be too narrow for text.
+    /// and size on hover; the legend below names them all.
     fn memory_bar(&self, ui: &mut Ui) {
         let palette: &theme::Palette = theme::palette(ui.ctx());
         let total: u64 = self.status.memory.total.max(1);

@@ -61,7 +61,7 @@ jobs:
           for file in "GameFocus-$VERSION-setup.exe"; do
             if [ ! -f "dist/$file" ]; then echo "::error::Build run $RUN_ID has no $file"; exit 1; fi
           done
-      # The files must be the ones Build of this repository made (its signed provenance), not just any artifact.
+      # The files must be the ones Build of this repository made (its signed provenance).
       - name: Check the files' provenance and write their checksums
         env:
           SHA: ${{ steps.build.outputs.sha }}
@@ -75,9 +75,8 @@ jobs:
           done
           sha256sum "GameFocus-$VERSION-setup.exe" > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      # The files are scanned before they are published. A detection by Microsoft's engine stops the release: Defender
-      # would remove the program from the users' computers. What the other engines say only goes to the log (they
-      # give false alarms on unsigned programs). The release notes link to the reports.
+      # The files are scanned before they are published: a detection by Microsoft's engine stops the release, the other
+      # engines' verdicts go to the log. The release notes link to the reports.
       - name: Scan the files with VirusTotal
         env:
           VT_API_KEY: ${{ secrets.VT_API_KEY }}
@@ -113,7 +112,7 @@ jobs:
           done
           if [ "$blocked" = 1 ]; then exit 1; fi
           echo "**VirusTotal report:** ${links[0]}" > virustotal.md
-      # The texts come from main as it is now: a fix to them needs no new build.
+      # The texts come from main as it is now.
       - name: Write the release notes
         env:
           SHA: ${{ steps.build.outputs.sha }}

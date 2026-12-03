@@ -16,7 +16,7 @@ const REGISTRATION_KEY: &str = r"Software\Classes\AppUserModelId\iRingil.GameFoc
 /// Shows notifications under the app's name.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Notifier {
-    /// Whether the registration worked; without it toasts would carry another program's name, so none are shown.
+    /// Whether the registration worked; no notification is shown without it.
     registered: bool,
 }
 
@@ -32,8 +32,7 @@ impl Notifier {
         Self { registered: registration.is_ok() }
     }
 
-    /// Shows a notification with `text`, on a thread of its own (the first toast starts the notification machinery,
-    /// which takes a moment).
+    /// Shows a notification with `text`, on a thread of its own.
     pub(crate) fn show(self, text: &str) {
         if !self.registered {
             return;

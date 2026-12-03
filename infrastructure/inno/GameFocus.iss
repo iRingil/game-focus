@@ -1,6 +1,4 @@
-﻿; Installer of the release build: GameFocus for all users of this PC, in Program Files. GameFocus always runs as
-; administrator (it closes and starts programs that have those rights), so the installer asks for them too, and the
-; program lands in a folder only administrators can change.
+﻿; Installer of the release build: GameFocus for all users of this PC, in Program Files, with administrator rights.
 
 #define AppName "GameFocus"
 #define AppExeName "GameFocus.exe"
@@ -32,8 +30,7 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; The uninstaller cleans up the signed-in user's own traces (sign-in task, notification registration, data folder):
-; GameFocus keeps them per user, while the installer needs administrator rights.
+; The uninstaller also removes the signed-in user's traces (sign-in task, notification registration, data folder).
 UsedUserAreasWarning=no
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
@@ -43,10 +40,9 @@ OutputDir=..\..\build
 OutputBaseFilename=GameFocus-{#AppVersion}-setup
 Compression=lzma2/max
 SolidCompression=yes
-; A running GameFocus is asked to quit before its files are replaced (PrepareToInstall below); the Restart Manager
-; stays as a fallback for other programs holding the files.
+; A running GameFocus is asked to quit before its files are replaced (PrepareToInstall below).
 CloseApplications=yes
-; Light or dark as Windows is set, like the program itself.
+; Light or dark as Windows is set.
 WizardStyle=modern dynamic
 DisableWelcomePage=no
 ; One file per display scale; Setup picks the one closest to the image area.
@@ -97,9 +93,7 @@ function SetEvent(Event: THandle): Boolean;
 function CloseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
 
-// Asks a running GameFocus to quit (as its tray menu's Exit does: apps closed for a game stay remembered and come
-// back at its next start) and waits for it; Windows' Restart Manager can't close a window that hides to the tray.
-// True when no GameFocus runs any more.
+// Asks a running GameFocus to quit and waits for it. True when no GameFocus runs any more.
 function QuitGameFocus: Boolean;
 var
   Event: THandle;
@@ -135,8 +129,7 @@ begin
     Result := CustomMessage('StillRunning');
 end;
 
-// Removes the Task Scheduler task that starts GameFocus at sign-in (src/system/sign_in.rs), if "Start with Windows"
-// was on: left behind, it would start whatever is put where the program was, with administrator rights.
+// Removes the Task Scheduler task that starts GameFocus at sign-in, if there is one.
 procedure RemoveSignInTask;
 var
   Service, Folder: Variant;

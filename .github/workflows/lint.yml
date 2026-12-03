@@ -1,8 +1,6 @@
 name: Lint
 
-# The app uses Windows-only APIs (processes, the registry, the tray), so the checks run on Windows.
-# The toolchain and the runner image are pinned: a new clippy lint or image must not break a run without a code
-# change; raise them by hand (rustc --version) together.
+# Runs on Windows; the toolchain and the runner image are pinned.
 permissions:
   contents: read
 
@@ -25,7 +23,7 @@ on:
       - 'Cargo.lock'
       - 'rustfmt.toml'
       - '.github/workflows/**'
-  # New advisories appear while the code stays unchanged
+  # Weekly, for new advisories
   schedule:
     - cron: '17 5 * * 1'
 
@@ -42,12 +40,12 @@ jobs:
           toolchain: 1.99.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # cargo-audit is not a project dependency, so its version is pinned here.
+      # cargo-audit, pinned.
       - name: Install cargo-audit
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-audit@0.23.0
-      # Audits every crate in Cargo.lock, transitive ones included - Dependabot only proposes updates
+      # Audits every crate in Cargo.lock, transitive ones included
       - name: cargo audit
         run: cargo audit
       - name: rustfmt

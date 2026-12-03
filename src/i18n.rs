@@ -238,6 +238,50 @@ pub(crate) enum Text {
     RenameHint,
     /// What starting with Windows does.
     StartWithWindowsHint,
+    /// Notification and status bar: version {0} of GameFocus is published.
+    UpdateAvailable,
+    /// Setting: ask GitHub once a day for a newer version.
+    CheckUpdates,
+    /// Info mark of the update setting.
+    CheckUpdatesInfo,
+    /// Button and dialog title: about GameFocus.
+    About,
+    /// About: what GameFocus does.
+    AboutSummary,
+    /// About: {0} the version.
+    Version,
+    /// About: button asking GitHub now.
+    CheckNow,
+    /// About: the check is running.
+    Checking,
+    /// About: no newer version.
+    UpToDate,
+    /// About: the repository has no releases.
+    NoReleases,
+    /// About: {0} the newer version.
+    NewerVersion,
+    /// About: link to the release page.
+    Download,
+    /// About: {0} why the check failed.
+    CheckFailed,
+    /// About: link to the site.
+    Website,
+    /// About: link to the repository.
+    SourceCode,
+    /// About: row of the feedback links.
+    Feedback,
+    /// About: link to a new issue.
+    ReportProblem,
+    /// About: link to private vulnerability reporting.
+    ReportVulnerability,
+    /// About: row of the license.
+    License,
+    /// About: link to the components' licenses.
+    ThirdParty,
+    /// About: row of the data folder.
+    DataFolder,
+    /// About: button opening the data folder.
+    Open,
     /// Setting: what the window's close button does.
     CloseButton,
     /// Close button choice: hide to the tray.
@@ -397,6 +441,37 @@ impl Text {
             Self::Search => ("Search", "Поиск"),
             Self::NothingFound => ("Nothing found", "Ничего не найдено"),
             Self::Close => ("Close", "Закрыть"),
+            Self::UpdateAvailable => (
+                "GameFocus {0} is available: Settings → About has the link to download it",
+                "Вышла GameFocus {0}: ссылка на загрузку — в «Настройки» → «О программе»",
+            ),
+            Self::CheckUpdates => ("Check for updates", "Проверять обновления"),
+            Self::CheckUpdatesInfo => (
+                "Once a day GameFocus asks GitHub whether a newer version is out, and tells you if it is. Nothing else is sent.",
+                "Раз в день GameFocus спрашивает GitHub, вышла ли новая версия, и сообщает, если вышла. Больше ничего не отправляется.",
+            ),
+            Self::About => ("About", "О программе"),
+            Self::AboutSummary => (
+                "Closes the background apps you choose while a game runs, and starts them again after it, the way they ran.",
+                "Закрывает выбранные фоновые программы, пока идёт игра, и запускает их снова после неё — так, как они были запущены.",
+            ),
+            Self::Version => ("Version {0}", "Версия {0}"),
+            Self::CheckNow => ("Check for updates", "Проверить обновления"),
+            Self::Checking => ("Asking GitHub…", "Спрашиваю GitHub…"),
+            Self::UpToDate => ("You have the latest version.", "У вас последняя версия."),
+            Self::NoReleases => ("No releases are published yet.", "Выпусков пока нет."),
+            Self::NewerVersion => ("Version {0} is available.", "Доступна версия {0}."),
+            Self::Download => ("Download", "Скачать"),
+            Self::CheckFailed => ("Couldn't check: {0}", "Не удалось проверить: {0}"),
+            Self::Website => ("Website", "Сайт"),
+            Self::SourceCode => ("Source code", "Исходный код"),
+            Self::Feedback => ("Feedback", "Обратная связь"),
+            Self::ReportProblem => ("Report a problem or idea", "Сообщить о проблеме или идее"),
+            Self::ReportVulnerability => ("Report a vulnerability", "Сообщить об уязвимости"),
+            Self::License => ("License", "Лицензия"),
+            Self::ThirdParty => ("Third-party licenses", "Лицензии компонентов"),
+            Self::DataFolder => ("Data folder", "Папка данных"),
+            Self::Open => ("Open", "Открыть"),
             Self::TrayOpen => ("Open GameFocus", "Открыть GameFocus"),
             Self::TrayExit => ("Exit", "Выход"),
             Self::NotClosed => ("Not closed: {0}", "Не закрылись: {0}"),
@@ -473,7 +548,7 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 22] = [
+        let texts: [Text; 26] = [
             Text::EventGameRunning,
             Text::EventGameEnded,
             Text::EventLaunched,
@@ -490,6 +565,10 @@ mod tests {
             Text::ProblemStartWithWindows,
             Text::ProblemNotAdded,
             Text::RemoveQuestion,
+            Text::UpdateAvailable,
+            Text::Version,
+            Text::NewerVersion,
+            Text::CheckFailed,
             Text::StatusPlaying,
             Text::StatusRestoring,
             Text::StatusClosed,

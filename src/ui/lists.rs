@@ -15,8 +15,7 @@ use crate::ui::theme;
 /// Height of the content of a list row, in points.
 const ROW_CONTENT_HEIGHT: f32 = 30.0;
 
-/// A row of a list or of the picker, as drawn: the row's rect is known only after it was laid out, so hovering shows
-/// at the next frame.
+/// A row of a list or of the picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum RowKey {
     /// A row of a list.
@@ -141,7 +140,7 @@ impl GameFocusApp {
                 ui.set_min_size(Vec2::new(ui.available_width(), (height - 18.0).max(0.0)));
                 if rows.is_empty() {
                     ui.add_space(10.0);
-                    // Wrapped at the well's width: a row (`horizontal`) would cut it off.
+                    // Wrapped at the well's width.
                     Frame::new().inner_margin(Margin::symmetric(8, 0)).show(ui, |ui: &mut Ui| {
                         let hint: RichText = RichText::new(self.text(empty)).color(theme::palette(ui.ctx()).muted);
                         ui.add(egui::Label::new(hint).wrap());

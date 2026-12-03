@@ -4,19 +4,19 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, Layout, RichText, Stroke, Ui, Vec2};
 
-use super::{GameFocusApp, dialog_close_button, dialog_frame};
+use super::{GameFocusApp, dialog_buttons, dialog_frame};
 use crate::engine::Command;
 use crate::engine::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS, StoredName};
 use crate::i18n::{Language, Text};
 use crate::system::sign_in::SignInTask;
-use crate::ui::glyphs;
+use crate::ui::glyphs::{self, Glyph, Tone};
 use crate::ui::theme;
 use crate::ui::theme::ThemeChoice;
 
 /// Width of the settings dialog, in points.
 const SETTINGS_WIDTH: f32 = 520.0;
 
-/// Width of the settings' controls (fields and drop-downs), so they line up, in points.
+/// Width of the settings' controls (fields and drop-downs), in points.
 const SETTING_CONTROL_WIDTH: f32 = 200.0;
 
 impl GameFocusApp {
@@ -26,6 +26,7 @@ impl GameFocusApp {
             return;
         }
         let mut close: bool = false;
+        let mut about_clicked: bool = false;
         let width: f32 = SETTINGS_WIDTH.min(ctx.content_rect().width() - 80.0);
         let response: egui::ModalResponse<()> = egui::Modal::new(egui::Id::unique("settings"))
             .frame(dialog_frame(theme::palette(ctx)))
@@ -121,11 +122,37 @@ impl GameFocusApp {
                         app.save_settings();
                     }
                 });
+                // 5. The daily update check.
+                self.setting_row(ui, Text::CheckUpdates, Text::CheckUpdatesInfo, |app: &mut Self, ui: &mut Ui| {
+                    let mut on: bool = app.settings.check_updates;
+                    if glyphs::switch(ui, &mut on, app.text(Text::CheckUpdates)).changed() {
+                        app.settings.check_updates = on;
+                        app.save_settings();
+                        app.engine.send(Command::UpdateChecks(on));
+                    }
+                });
                 ui.add_space(14.0);
-                if dialog_close_button(ui, self.text(Text::Close)) {
-                    close = true;
-                }
+                // About on the left (marked while a newer version is out), Close on the right.
+                dialog_buttons(ui, |ui: &mut Ui| {
+                    if glyphs::button(ui, Glyph::Cross, self.text(Text::Close), Tone::Normal).clicked() {
+                        close = true;
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui: &mut Ui| {
+                        let about: egui::Response =
+                            glyphs::button(ui, Glyph::Info, self.text(Text::About), Tone::Normal);
+                        if self.update.newer() {
+                            glyphs::mark(ui, about.rect);
+                        }
+                        if about.clicked() {
+                            about_clicked = true;
+                        }
+                    });
+                });
             });
+        if about_clicked {
+            self.about_open = true;
+            close = true;
+        }
         if close || response.should_close() {
             self.settings_open = false;
         }

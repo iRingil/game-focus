@@ -1,8 +1,7 @@
 //! Keeping the window at least its minimum size however it is resized.
 //!
-//! The minimum size given to the window (winit's answer to `WM_GETMINMAXINFO`) holds only while the user drags its
-//! frame; other programs and Windows itself (`SetWindowPos`: Snap, window managers) can make it smaller, and the layout
-//! does not fit there. The window is subclassed so that every size change is held to that same minimum.
+//! The window is subclassed so that every size change is held to the minimum it gives for dragging
+//! (`WM_GETMINMAXINFO`).
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};

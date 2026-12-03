@@ -48,8 +48,7 @@ fn local_time() -> String {
 
 /// Starts logging to `GameFocus.log` in `folder` and logging panics; returns the log's path when the file is open.
 ///
-/// Each start begins a new log: the previous run's is kept as `GameFocus.old.log` (replacing the older one), so the log
-/// holds one run and the one before it.
+/// Each start begins a new log: the previous run's is kept as `GameFocus.old.log`, replacing the older one.
 pub(crate) fn start(folder: &Path) -> Option<PathBuf> {
     let path: PathBuf = folder.join(format!("{APP_NAME}.log"));
     // No log yet (the first start) is not a failure.
@@ -58,7 +57,7 @@ pub(crate) fn start(folder: &Path) -> Option<PathBuf> {
     let opened: bool = file.is_some();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(DEFAULT_FILTER))
         .target(env_logger::Target::Pipe(Box::new(Writer { file })))
-        // Local time, as the status bar shows it (env_logger's own is UTC).
+        // Local time.
         .format(|buffer: &mut env_logger::fmt::Formatter, record: &log::Record<'_>| {
             writeln!(buffer, "{} {:<5} {}: {}", local_time(), record.level(), record.target(), record.args())
         })

@@ -13,8 +13,7 @@ use crate::ui::theme;
 const SHOWN_IN_TOOLTIP: usize = 15;
 
 impl GameFocusApp {
-    /// The status bar: the last event on the left, the log link on the right (debug builds only: the log is for the
-    /// developer, not a feature of the product).
+    /// The status bar: the last event on the left, the log link on the right (debug builds only).
     pub(super) fn status_bar(&mut self, ui: &mut Ui) {
         let palette: &theme::Palette = theme::palette(ui.ctx());
         let (muted, text, red): (egui::Color32, egui::Color32, egui::Color32) =
@@ -77,6 +76,7 @@ impl GameFocusApp {
             EventKind::NotStarted(app, StartFailure::DesktopElevated) => {
                 fill(self.text(Text::EventDesktopElevated), &[app])
             }
+            EventKind::UpdateAvailable { version, .. } => fill(self.text(Text::UpdateAvailable), &[version]),
             EventKind::WatchingStopped => self.text(Text::EventWatchingStopped).to_owned(),
             EventKind::Problem(text, values) => {
                 let values: Vec<&str> = values.iter().map(String::as_str).collect();

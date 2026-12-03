@@ -13,11 +13,10 @@ path = "src/main.rs"
 [dependencies]
 # Errors at the top of `main`.
 anyhow = "1.0.104"
-# Ctrl+C, Ctrl+Break, a closed console, logoff, shutdown (an IDE's Stop sends Ctrl+C): quit like the tray's Exit,
-# with exit code 0, instead of being killed (STATUS_CONTROL_C_EXIT).
+# Ctrl+C, Ctrl+Break, a closed console, logoff, shutdown: quit like the tray's Exit, with exit code 0.
 ctrlc = { version = "3.5.2", features = ["termination"] }
-# The window (egui), drawn with wgpu on Direct3D 12 (works without a GPU: WARP). `default_fonts` embeds fonts under
-# OFL-1.1 and the Ubuntu font license: ship their license texts when distributing the exe.
+# The window (egui), drawn with wgpu on Direct3D 12. `default_fonts` embeds fonts under OFL-1.1 and the Ubuntu font
+# license.
 eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
 # The log (file, and the console of debug builds).
 env_logger = "0.11.11"
@@ -25,6 +24,8 @@ env_logger = "0.11.11"
 log = "0.4.35"
 # The exe file dialogs (Browse).
 rfd = "0.18.0"
+# The update check: GitHub's answer about the latest release (JSON).
+serde_json = "1.0.154"
 # The settings database (SQLite built in, no DLL to ship).
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 # Windows notifications (toasts) naming apps that could not be closed or started.
@@ -33,6 +34,8 @@ tauri-winrt-notification = "0.8.1"
 thiserror = "2.0.21"
 # The tray icon and its menu.
 tray-icon = "0.28.0"
+# The update check: one HTTPS request to GitHub's API (TLS by rustls, no DLL to ship).
+ureq = "3.5.2"
 # Win32 calls: the process list, reading how a process was launched, closing and starting processes.
 windows = { version = "0.101.0", features = ["Wdk_System_Threading", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_ProcessStatus", "Win32_System_Kernel", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_TaskScheduler", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
@@ -58,5 +61,5 @@ missing_docs_in_private_items = "warn"
 winresource = "0.1.34"
 
 [profile.release]
-# Keep overflow panics in release too, so an unhandled overflow is never silent.
+# Keep overflow panics in release too.
 overflow-checks = true

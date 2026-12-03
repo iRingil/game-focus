@@ -42,7 +42,7 @@ pub(crate) struct App {
     pub(crate) id: AppId,
     /// Which list it is in.
     pub(crate) kind: AppKind,
-    /// The name shown: the exe's file description, or its file name.
+    /// The name shown.
     pub(crate) name: String,
     /// Full path of its exe; running processes are matched to it as the same file.
     pub(crate) exe_path: PathBuf,
@@ -276,8 +276,7 @@ fn installed_name(path: &Path, programs: &[(String, String)]) -> Option<String> 
         .map(|(name, _): &(String, String)| name.clone())
 }
 
-/// The games of every Steam library: (name, folder) from `steamapps\appmanifest_*.acf`. Steam registers no
-/// "Apps & features" entry when it was copied rather than installed.
+/// The games of every Steam library: (name, folder) from `steamapps\appmanifest_*.acf`.
 fn steam_games() -> Vec<(String, String)> {
     let Ok(steam) = windows_registry::CURRENT_USER.open(r"Software\Valve\Steam") else { return Vec::new() };
     let Ok(steam_path) = steam.get_string("SteamPath") else { return Vec::new() };
@@ -401,8 +400,7 @@ fn version_string(data: &[u8], key: &str) -> Option<String> {
 }
 
 /// The string tables (`llllcccc`: language, code page) to look in, in order: those the file declares, then the same
-/// code pages in US English, then the common ones. Files often declare a table their strings are not in (Forza
-/// Horizon 6 declares `000004e4` and keeps them in `040904e4`).
+/// code pages in US English, then the common ones.
 fn string_tables(declared: &[(u16, u16)]) -> Vec<String> {
     /// US English.
     const ENGLISH: u16 = 0x0409;

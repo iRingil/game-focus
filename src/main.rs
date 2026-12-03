@@ -30,9 +30,7 @@ pub(crate) const APP_NAME: &str = "GameFocus";
 /// Inner size of the window, logical points, when the screen has room for it.
 const WINDOW_SIZE: [f32; 2] = [960.0, 720.0];
 
-/// Smallest inner size of the window, logical points: the widest line in Russian fits (a list's heading with Add…
-/// and Browse…, ≈ 920 pt; the top bar and the memory legend need less); the height fits a 1366×768 screen at 125 %
-/// (≈ 576 pt of work area) with a list still showing two rows.
+/// Smallest inner size of the window, logical points.
 const MIN_WINDOW_SIZE: [f32; 2] = [960.0, 520.0];
 
 /// What the window's frame and title bar add to its inner size, logical points (Windows 11, with its invisible
@@ -42,8 +40,7 @@ const WINDOW_FRAME: [f32; 2] = [16.0, 40.0];
 /// Size of the window icon, in pixels.
 const WINDOW_ICON_SIZE: u32 = 64;
 
-/// Has the DLLs loaded later come from System32 only, not from the exe's folder: GameFocus runs as administrator. The
-/// DLLs the exe imports get the same rule from the linker (`build.rs`).
+/// Has the DLLs loaded later come from System32 only, not from the exe's folder.
 fn load_dlls_from_system32() {
     // SAFETY: no preconditions; it only changes where this process looks for DLLs.
     if let Err(error) = unsafe {
@@ -66,12 +63,8 @@ fn placement(work: screen::Area) -> ([f32; 2], [f32; 2]) {
     ([left, top], [width, height])
 }
 
-/// Renderer setup: Direct3D 12 only, unless `WGPU_BACKEND` names others. Direct3D 12 is on every Windows 10 and 11,
-/// with the WARP software renderer where no GPU supports it (a VM, Remote Desktop, no display driver); OpenGL there is
-/// only 1.1, too old for egui. The default set also lists Vulkan adapters, which loads every installed Vulkan driver:
-/// the legacy Intel one of older integrated GPUs crashes the process before the window opens (seen in Ping Watch).
-/// No power preference (unless `WGPU_POWER_PREF` sets one): the GPU Windows gives first, as the user chose in Settings
-/// → Display → Graphics; egui's default, high performance, would always wake a laptop's discrete GPU.
+/// Renderer setup: Direct3D 12 only, unless `WGPU_BACKEND` names others; no power preference (the GPU Windows gives
+/// first), unless `WGPU_POWER_PREF` sets one.
 fn renderer_options() -> eframe::egui_wgpu::WgpuConfiguration {
     let mut setup: eframe::egui_wgpu::WgpuSetupCreateNew =
         eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
@@ -113,8 +106,7 @@ fn main() -> anyhow::Result<()> {
         width: WINDOW_ICON_SIZE,
         height: WINDOW_ICON_SIZE,
     };
-    // Centered in the screen without the taskbar, as tall as fits (eframe's own centering takes the whole screen and
-    // leaves the bottom under the taskbar on smaller screens).
+    // Centered in the work area (the screen without the taskbar), as tall as fits.
     let (position, size): (Option<[f32; 2]>, [f32; 2]) =
         screen::work_area().map_or((None, WINDOW_SIZE), |work: screen::Area| {
             let (position, size): ([f32; 2], [f32; 2]) = placement(work);
@@ -145,6 +137,7 @@ fn main() -> anyhow::Result<()> {
                 mode: settings.mode,
                 restore_delay: settings.restore_delay,
                 language: settings.language,
+                check_updates: settings.check_updates,
             };
             let engine: Engine = Engine::start(&store_path, setup, move || wake_ctx.request_repaint())?;
             // 5. The tray icon, made here on the event loop's thread as it needs. Without it the app still works.
@@ -154,8 +147,8 @@ fn main() -> anyhow::Result<()> {
             if let Some(tray) = &tray {
                 tray.set_mode(settings.mode);
             }
-            // 6. Ctrl+C, Ctrl+Break, a closed console, logoff and shutdown (an IDE's Stop button sends Ctrl+C), and the
-            // installer replacing the program, quit as the tray's Exit does: the worker stops and the process exits
+            // 6. Ctrl+C, Ctrl+Break, a closed console, logoff and shutdown, and the installer replacing the program,
+            // quit as the tray's Exit does: the worker stops and the process exits
             // normally. Apps closed for a game stay remembered and come back at the next start.
             let quit: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
             let quit_now = |quit: &Arc<AtomicBool>, ctx: &egui::Context| {

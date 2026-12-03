@@ -1,6 +1,6 @@
 name: Pages
 
-# Publishes the site (docs/) to GitHub Pages only when it changes, not on every push to main.
+# Publishes the site (docs/) to GitHub Pages when it changes.
 on:
   push:
     branches: [ "main" ]
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# One deployment at a time; a newer push waits for the running one instead of cancelling it.
+# One deployment at a time; a newer push waits for the running one.
 concurrency:
   group: pages
   cancel-in-progress: false

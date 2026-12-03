@@ -1,8 +1,5 @@
-//! The GameFocus emblem drawn in code, for sizes where a picture of the artwork turns to mush: a reticle (a ring
-//! broken by four ticks) around a gamepad.
-//!
-//! Used for the window and the tray (in the state's color and the taskbar's theme); the exe's own icon is
-//! `assets/icon.ico`.
+//! The GameFocus emblem drawn in code: a reticle (a ring broken by four ticks) around a gamepad, for the window and
+//! the tray (in the state's color).
 
 /// The artwork's colors: its lime reticle, its blue gamepad, its light buttons.
 pub(crate) const BRAND: Palette =
@@ -11,8 +8,7 @@ pub(crate) const BRAND: Palette =
 /// Samples per pixel side for smooth edges.
 const SUPERSAMPLING: u32 = 4;
 
-/// How much the shapes (measured on the artwork, which has wide margins) are enlarged to fill the icon as other icons
-/// do: the ticks then end at 0.49 of the side from the center, as in the app's icon (`assets/icon.ico`).
+/// How much the shapes are enlarged: the ticks end at 0.49 of the side from the center.
 const GROWTH: f32 = 1.14;
 
 /// The shapes, in fractions of the icon's side, measured from the center (y down).
@@ -87,8 +83,7 @@ enum Part {
 /// The emblem `size` × `size` pixels in `palette`, as RGBA rows from the top.
 pub(crate) fn emblem(size: u32, palette: Palette) -> Vec<u8> {
     let side: f32 = size as f32;
-    // Thin parts are at least this thick (half, in fractions of the side), so they don't fade away in small icons; in
-    // the shapes' own measure, before they are enlarged.
+    // Thin parts are at least this thick (half, in fractions of the side, in the shapes' own measure).
     let min_half: f32 = 0.6 / side / GROWTH;
     let samples: f32 = (SUPERSAMPLING * SUPERSAMPLING) as f32;
     let mut pixels: Vec<u8> = Vec::with_capacity(size.saturating_mul(size).saturating_mul(4) as usize);

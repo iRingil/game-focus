@@ -406,8 +406,7 @@ fn check_status(status: NTSTATUS, call: &'static str) -> Result<(), ProcessError
 
 /// A command line as it was before the process overwrote it in memory, as far as it can be told.
 ///
-/// Some programs parse their command line in place (OpenVPN GUI turns the closing quote into NUL): the text is cut at
-/// the first NUL, and an unclosed quote is closed.
+/// The text is cut at the first NUL, and an unclosed quote is closed.
 fn repair_command_line(text: &str) -> String {
     let Some((head, _)) = text.split_once('\0') else {
         return text.to_owned();
@@ -491,9 +490,7 @@ impl ExeGroup {
     }
 
     /// Whether the process `pid`, open as `handle` (with at least `PROCESS_QUERY_LIMITED_INFORMATION`), is still one of
-    /// this app: the same exe, in this desktop session. Process ids are reused: the id read in the snapshot may belong
-    /// to another program by now. While the caller holds `handle`, the id can't change hands, so what is read here
-    /// stays true for as long as the handle is held. A process that can't be read is not the app's own.
+    /// this app: the same exe, in this desktop session. A process that can't be read is not the app's own.
     pub(crate) fn still_owns(&self, pid: u32, handle: HANDLE) -> bool {
         let own_session: Result<u32, ProcessError> =
             ProcessEntry { pid: std::process::id(), parent_pid: 0 }.session_id();
