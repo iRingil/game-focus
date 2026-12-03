@@ -177,8 +177,24 @@ pub(crate) enum Text {
     EventMissing,
     /// Event: {0} not started, {1} Windows' reason.
     EventRefused,
+    /// Event: {0} not started, its exe path was never read.
+    EventNoExePath,
+    /// Event: {0} not started, no desktop (Explorer) to give it ordinary rights.
+    EventNoDesktop,
+    /// Event: {0} not started, the desktop (Explorer) runs with administrator rights.
+    EventDesktopElevated,
     /// Event: the worker ended by an internal error.
     EventWatchingStopped,
+    /// Problem: the settings were not saved; {0} the reason.
+    ProblemSettingsNotSaved,
+    /// Problem: a list was not changed; {0} the reason.
+    ProblemListNotChanged,
+    /// Problem: starting with Windows was not turned on or off; {0} the reason.
+    ProblemStartWithWindows,
+    /// Problem: the running app {0} was not added; {1} the reason.
+    ProblemNotAdded,
+    /// Reason: the exe path of a running app could not be read.
+    ExePathUnreadable,
     /// Status bar: link opening the log.
     OpenLog,
     /// Tooltip of the log link: {0} the log's path.
@@ -335,10 +351,31 @@ impl Text {
             Self::EventNotClosed => ("Could not close: {0}", "Не удалось закрыть: {0}"),
             Self::EventMissing => ("Could not start {0}: {1} is not there", "Не удалось запустить {0}: нет {1}"),
             Self::EventRefused => ("Could not start {0}: {1}", "Не удалось запустить {0}: {1}"),
-            Self::EventWatchingStopped => (
-                "Watching stopped by an internal error: see the log",
-                "Слежение остановилось из-за внутренней ошибки, подробности в журнале",
+            Self::EventNoExePath => (
+                "Could not start {0}: the path of its exe is unknown",
+                "Не удалось запустить {0}: путь к её exe-файлу неизвестен",
             ),
+            Self::EventNoDesktop => (
+                "Could not start {0}: no desktop (Explorer) to start it with ordinary rights",
+                "Не удалось запустить {0}: нет рабочего стола (Проводника), чтобы запустить её с обычными правами",
+            ),
+            Self::EventDesktopElevated => (
+                "Could not start {0}: Explorer runs with administrator rights; restart Explorer normally",
+                "Не удалось запустить {0}: Проводник работает с правами администратора, перезапустите его обычным образом",
+            ),
+            Self::EventWatchingStopped => (
+                "Watching stopped by an internal error: restart GameFocus",
+                "Слежение остановилось из-за внутренней ошибки: перезапустите GameFocus",
+            ),
+            Self::ProblemSettingsNotSaved => ("Settings not saved: {0}", "Настройки не сохранены: {0}"),
+            Self::ProblemListNotChanged => ("The list was not changed: {0}", "Список не изменён: {0}"),
+            Self::ProblemStartWithWindows => {
+                ("Start with Windows not changed: {0}", "Запуск вместе с Windows не изменён: {0}")
+            }
+            Self::ProblemNotAdded => ("Could not add {0}: {1}", "Не удалось добавить {0}: {1}"),
+            Self::ExePathUnreadable => {
+                ("the path of its exe could not be read", "не удалось прочитать путь к её exe-файлу")
+            }
             Self::OpenLog => ("Log", "Журнал"),
             Self::OpenLogHint => ("Open the log: {0}", "Открыть журнал: {0}"),
             Self::Add => ("Add", "Добавить"),
@@ -422,7 +459,7 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 14] = [
+        let texts: [Text; 21] = [
             Text::EventGameRunning,
             Text::EventGameEnded,
             Text::EventLaunched,
@@ -431,6 +468,13 @@ mod tests {
             Text::EventNotClosed,
             Text::EventMissing,
             Text::EventRefused,
+            Text::EventNoExePath,
+            Text::EventNoDesktop,
+            Text::EventDesktopElevated,
+            Text::ProblemSettingsNotSaved,
+            Text::ProblemListNotChanged,
+            Text::ProblemStartWithWindows,
+            Text::ProblemNotAdded,
             Text::StatusPlaying,
             Text::StatusRestoring,
             Text::StatusClosed,

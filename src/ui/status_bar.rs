@@ -72,8 +72,16 @@ impl GameFocusApp {
                 fill(self.text(Text::EventMissing), &[app, &path.display().to_string()])
             }
             EventKind::NotStarted(app, StartFailure::Refused(why)) => fill(self.text(Text::EventRefused), &[app, why]),
+            EventKind::NotStarted(app, StartFailure::NoExePath) => fill(self.text(Text::EventNoExePath), &[app]),
+            EventKind::NotStarted(app, StartFailure::NoDesktop) => fill(self.text(Text::EventNoDesktop), &[app]),
+            EventKind::NotStarted(app, StartFailure::DesktopElevated) => {
+                fill(self.text(Text::EventDesktopElevated), &[app])
+            }
             EventKind::WatchingStopped => self.text(Text::EventWatchingStopped).to_owned(),
-            EventKind::Problem(problem) => problem.clone(),
+            EventKind::Problem(text, values) => {
+                let values: Vec<&str> = values.iter().map(String::as_str).collect();
+                fill(self.text(*text), &values)
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ use super::{Browse, GameFocusApp, dialog_frame};
 use crate::engine::apps::{App, AppKind, CaptureError, NewApp, display_name};
 use crate::i18n::Text;
 use crate::system::autostart::{AutostartEntry, same_file};
+use crate::system::control::StartError;
 use crate::system::process::ExeGroup;
 use crate::ui::glyphs::{self, Glyph, Tone};
 use crate::ui::theme;
@@ -180,7 +181,14 @@ impl GameFocusApp {
                     picker.search.clear();
                     picker.focused = false;
                 }
-                Err(error) => self.problem(format!("{}: {error}", candidate.name)),
+                Err(error) => {
+                    let reason: String = match error {
+                        CaptureError::Process(error) => error.reason(),
+                        CaptureError::Launch(StartError::NoExePath) => self.text(Text::ExePathUnreadable).to_owned(),
+                        CaptureError::Launch(error) => error.to_string(),
+                    };
+                    self.problem(Text::ProblemNotAdded, vec![candidate.name, reason]);
+                }
             }
         }
         if !close {

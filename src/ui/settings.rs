@@ -94,7 +94,7 @@ impl GameFocusApp {
                         if glyphs::switch(ui, &mut starts).changed() {
                             match SignInTask::set(starts) {
                                 Ok(()) => app.starts_with_windows = starts,
-                                Err(error) => app.problem(error.to_string()),
+                                Err(error) => app.problem(Text::ProblemStartWithWindows, vec![error.to_string()]),
                             }
                         }
                     },

@@ -579,6 +579,9 @@ impl Worker {
 fn failure(error: &StartError) -> StartFailure {
     match error {
         StartError::NotFound(path) => StartFailure::Missing(path.clone()),
-        other => StartFailure::Refused(other.to_string()),
+        StartError::NoExePath => StartFailure::NoExePath,
+        StartError::NoDesktop => StartFailure::NoDesktop,
+        StartError::DesktopElevated => StartFailure::DesktopElevated,
+        StartError::Spawn(error) => StartFailure::Refused(error.to_string()),
     }
 }

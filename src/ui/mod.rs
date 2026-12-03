@@ -321,15 +321,15 @@ impl GameFocusApp {
         self.events.drain(..extra);
     }
 
-    /// Notes the problem `problem` (logged, shown in the status bar).
-    pub(super) fn problem(&mut self, problem: String) {
-        self.note(Event::now(EventKind::Problem(problem)));
+    /// Notes the problem told by `text` with `values` in its places (logged, shown in the status bar).
+    pub(super) fn problem(&mut self, text: Text, values: Vec<String>) {
+        self.note(Event::now(EventKind::Problem(text, values)));
     }
 
     /// Saves the settings; a failure is shown.
     pub(super) fn save_settings(&mut self) {
         if let Err(error) = self.store.save_settings(&self.settings) {
-            self.problem(error.to_string());
+            self.problem(Text::ProblemSettingsNotSaved, vec![error.to_string()]);
         }
     }
 
@@ -363,7 +363,7 @@ impl GameFocusApp {
                 self.apps.push(added);
                 self.engine.send(Command::Apps(self.apps.clone()));
             }
-            Err(error) => self.problem(error.to_string()),
+            Err(error) => self.problem(Text::ProblemListNotChanged, vec![error.to_string()]),
         }
     }
 
@@ -374,7 +374,7 @@ impl GameFocusApp {
                 self.apps.retain(|app: &App| app.id != id);
                 self.engine.send(Command::Apps(self.apps.clone()));
             }
-            Err(error) => self.problem(error.to_string()),
+            Err(error) => self.problem(Text::ProblemListNotChanged, vec![error.to_string()]),
         }
     }
 
