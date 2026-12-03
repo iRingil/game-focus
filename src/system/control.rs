@@ -12,13 +12,15 @@ use windows::Win32::Foundation::{
     WPARAM,
 };
 use windows::Win32::Security::{
-    DuplicateTokenEx, SecurityImpersonation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY,
-    TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary,
+    DuplicateTokenEx, GetTokenInformation, SecurityImpersonation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID,
+    TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_ELEVATION, TOKEN_ELEVATION_TYPE, TOKEN_INFORMATION_CLASS, TOKEN_QUERY,
+    TokenElevation, TokenElevationType, TokenElevationTypeFull, TokenPrimary,
 };
 use windows::Win32::System::Threading::{
-    CREATE_PROCESS_LOGON_FLAGS, CreateProcessW, CreateProcessWithTokenW, OpenProcess, OpenProcessToken,
-    PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CREATE_PROCESS_LOGON_FLAGS, CreateProcessW, CreateProcessWithTokenW, GetCurrentProcess, OpenProcess,
+    OpenProcessToken, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetShellWindow, GetWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
@@ -108,7 +110,9 @@ pub(crate) enum CloseOutcome {
 
 /// A process of an app being closed, held open so its id cannot be reused meanwhile.
 struct HeldProcess {
-    /// Handle with the rights to wait for and terminate the process.
+    /// Its id.
+    pid: u32,
+    /// Handle with the rights to check, wait for and terminate the process.
     handle: Owned<HANDLE>,
 }
 
@@ -123,28 +127,32 @@ impl HeldProcess {
 }
 
 /// Closes the app `group`: WM_CLOSE to each of its top-level windows (visible and hidden), then waits up to `grace`
-/// and terminates the processes still running.
+/// and terminates the processes still running. Only processes that are still the app's are touched: an id of the
+/// snapshot may have gone to another program since.
 ///
 /// # Errors
 ///
 /// Fails when a process still running cannot be terminated.
 pub(crate) fn close(group: &ExeGroup, grace: Duration) -> Result<CloseOutcome, ProcessError> {
-    // 1. Hold the processes, so the ids stay theirs until we are done. Those already gone are skipped.
+    // 1. Hold the processes, so the ids stay theirs until we are done, and keep those still of this app (same exe,
+    // same session). Those already gone, or whose id another program has by now, are left alone.
+    let access: PROCESS_ACCESS_RIGHTS = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
     let held: Vec<HeldProcess> = group
         .pids
         .iter()
         .filter_map(|&pid: &u32| {
             // SAFETY: plain call; the handle is owned right away.
-            unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) }
-                .ok()
-                .map(|handle: HANDLE| HeldProcess {
-                    // SAFETY: the handle was just opened and is owned only here.
-                    handle: unsafe { Owned::new(handle) },
-                })
+            unsafe { OpenProcess(access, false, pid) }.ok().map(|handle: HANDLE| HeldProcess {
+                pid,
+                // SAFETY: the handle was just opened and is owned only here.
+                handle: unsafe { Owned::new(handle) },
+            })
         })
+        .filter(|process: &HeldProcess| group.still_owns(process.pid, *process.handle))
         .collect();
-    // 2. Ask every top-level window to close.
-    let windows: AppWindows = AppWindows::of(&group.pids);
+    // 2. Ask every top-level window of those processes to close.
+    let pids: Vec<u32> = held.iter().map(|process: &HeldProcess| process.pid).collect();
+    let windows: AppWindows = AppWindows::of(&pids);
     for window in windows.visible.iter().chain(&windows.hidden) {
         // SAFETY: posting a message to a window handle; a window gone meanwhile only makes the call fail.
         let _ = unsafe { PostMessageW(Some(*window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
@@ -361,21 +369,22 @@ impl Launch {
 
 /// A primary token with the rights of the signed-in user's desktop: a copy of the shell's (Explorer's) token.
 ///
+/// The shell is checked to give ordinary rights: an Explorer restarted with administrator rights (from an elevated
+/// Task Manager) would pass them on. Where UAC is off, every program of the administrator has them anyway.
+///
 /// # Errors
 ///
-/// Fails when there is no shell window or its token cannot be copied.
+/// Fails when there is no shell window, its token cannot be copied, or it has administrator rights while GameFocus's
+/// come from UAC.
 fn desktop_token() -> Result<Owned<HANDLE>, StartError> {
-    // SAFETY: plain query; a null window means no shell runs.
-    let shell: HWND = unsafe { GetShellWindow() };
-    if shell.is_invalid() {
-        return Err(StartError::NoDesktop);
-    }
-    let mut pid: u32 = 0;
-    // SAFETY: `shell` is a window handle; `pid` is a valid out pointer.
-    unsafe { GetWindowThreadProcessId(shell, Some(&raw mut pid)) };
+    let pid: u32 = shell_pid().ok_or(StartError::NoDesktop)?;
     // SAFETY: plain call; the handle is owned right away.
     let process: Owned<HANDLE> =
         unsafe { Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(StartError::Spawn)?) };
+    // The id read before opening may have gone to another program meanwhile; held open now, it can't change hands.
+    if shell_pid() != Some(pid) {
+        return Err(StartError::NoDesktop);
+    }
     let mut token: HANDLE = HANDLE::default();
     // SAFETY: `process` is an open process handle; `token` is a valid out pointer, owned right after.
     unsafe { OpenProcessToken(*process, TOKEN_DUPLICATE, &raw mut token) }.map_err(StartError::Spawn)?;
@@ -395,7 +404,56 @@ fn desktop_token() -> Result<Owned<HANDLE>, StartError> {
     }
     .map_err(StartError::Spawn)?;
     // SAFETY: the token was just made and is owned only here.
-    Ok(unsafe { Owned::new(primary) })
+    let primary: Owned<HANDLE> = unsafe { Owned::new(primary) };
+    let desktop_elevated: bool = token_information::<TOKEN_ELEVATION>(*primary, TokenElevation)
+        .map_err(StartError::Spawn)?
+        .TokenIsElevated
+        != 0;
+    let mut own: HANDLE = HANDLE::default();
+    // SAFETY: the pseudo handle of this process needs no closing; `own` is a valid out pointer, owned right after.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut own) }.map_err(StartError::Spawn)?;
+    // SAFETY: the token was just opened and is owned only here.
+    let own: Owned<HANDLE> = unsafe { Owned::new(own) };
+    let own_type: TOKEN_ELEVATION_TYPE =
+        token_information::<TOKEN_ELEVATION_TYPE>(*own, TokenElevationType).map_err(StartError::Spawn)?;
+    if !gives_ordinary_rights(desktop_elevated, own_type) {
+        return Err(StartError::DesktopElevated);
+    }
+    Ok(primary)
+}
+
+/// The process id of the shell (the desktop's Explorer), `None` when no shell runs.
+fn shell_pid() -> Option<u32> {
+    // SAFETY: plain query; a null window means no shell runs.
+    let shell: HWND = unsafe { GetShellWindow() };
+    if shell.is_invalid() {
+        return None;
+    }
+    let mut pid: u32 = 0;
+    // SAFETY: `shell` is a window handle; `pid` is a valid out pointer.
+    unsafe { GetWindowThreadProcessId(shell, Some(&raw mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+/// Whether the shell's token gives the ordinary rights a program that ran without administrator rights must get back:
+/// it is not elevated, or GameFocus's own token is not a UAC-elevated one (UAC off, the built-in Administrator), so
+/// there are no other rights to give.
+fn gives_ordinary_rights(desktop_elevated: bool, own_type: TOKEN_ELEVATION_TYPE) -> bool {
+    !desktop_elevated || own_type != TokenElevationTypeFull
+}
+
+/// The fixed-size information `class` of the token `token` (opened with `TOKEN_QUERY`), as `T`.
+///
+/// # Errors
+///
+/// Fails when Windows refuses the query.
+fn token_information<T: Default>(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> windows::core::Result<T> {
+    let mut value: T = T::default();
+    let size: u32 = u32::try_from(size_of::<T>()).map_err(|_| windows::core::Error::empty())?;
+    let mut returned: u32 = 0;
+    // SAFETY: `value` is a buffer of `size` bytes; the caller passes a `T` that is the class's fixed-size structure.
+    unsafe { GetTokenInformation(token, class, Some((&raw mut value).cast()), size, &raw mut returned) }?;
+    Ok(value)
 }
 
 /// A failure to start an app.
@@ -407,6 +465,9 @@ pub(crate) enum StartError {
     /// No desktop (Explorer) runs, whose rights an app without administrator rights is started with.
     #[error("no desktop to start the app with ordinary rights")]
     NoDesktop,
+    /// The desktop (Explorer) runs with administrator rights: it can't give an app ordinary ones.
+    #[error("the desktop runs with administrator rights")]
+    DesktopElevated,
     /// The program, or the folder it starts in, is not there (removed, renamed, its drive gone).
     #[error("{} is not there", .0.display())]
     NotFound(PathBuf),
@@ -419,6 +480,16 @@ pub(crate) enum StartError {
 mod tests {
     use super::*;
     use crate::system::autostart::Source;
+
+    /// An elevated shell is refused only where GameFocus's rights come from UAC (a split token).
+    #[test]
+    fn an_elevated_desktop_gives_no_ordinary_rights_under_uac() {
+        use windows::Win32::Security::{TokenElevationTypeDefault, TokenElevationTypeLimited};
+        assert!(gives_ordinary_rights(false, TokenElevationTypeFull));
+        assert!(!gives_ordinary_rights(true, TokenElevationTypeFull));
+        assert!(gives_ordinary_rights(true, TokenElevationTypeDefault));
+        assert!(gives_ordinary_rights(false, TokenElevationTypeLimited));
+    }
 
     /// A launch read from a running process, with its directory and command line.
     fn running(exe: &str, line: &str) -> LaunchInfo {
