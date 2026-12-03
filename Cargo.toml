@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 # Errors at the top of `main`.
 anyhow = "1.0.104"
+# Ctrl+C, Ctrl+Break, a closed console, logoff, shutdown (an IDE's Stop sends Ctrl+C): quit like the tray's Exit,
+# with exit code 0, instead of being killed (STATUS_CONTROL_C_EXIT).
+ctrlc = { version = "3.5.2", features = ["termination"] }
 # The window (egui), OpenGL renderer only. `default_fonts` embeds fonts under OFL-1.1 and the Ubuntu font license:
 # ship their license texts when distributing the exe.
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
@@ -20,7 +23,7 @@ eframe = { version = "0.37.0", default-features = false, features = ["accesskit"
 env_logger = "0.11.11"
 # Log macros; the logger is chosen in `main`.
 log = "0.4.35"
-# The "Choose exe" dialog for games.
+# The exe file dialogs (Browse).
 rfd = "0.18.0"
 # The settings database (SQLite built in, no DLL to ship).
 rusqlite = { version = "0.43.0", features = ["bundled"] }

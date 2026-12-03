@@ -88,8 +88,8 @@ pub(crate) struct GameFocusApp {
     settings_open: bool,
     /// The last problem to show, if any.
     problem: Option<String>,
-    /// Whether the tray's Exit was chosen: closing the window then quits.
-    quitting: bool,
+    /// Set when GameFocus must quit for good (the tray's Exit, Ctrl+C): closing the window then quits.
+    quit: Arc<AtomicBool>,
     /// Set once the first frame was drawn (a window started to the tray hides itself after it).
     drawn: Arc<AtomicBool>,
     /// App icons by exe path, loaded once (`None`: the exe has none).
@@ -170,6 +170,8 @@ pub(crate) struct AppParts {
     pub(crate) in_tray: bool,
     /// Whether the window is shown, shared with whoever shows it.
     pub(crate) visibility: Visibility,
+    /// Set by whoever wants GameFocus to quit for good (Ctrl+C), whatever the close button does.
+    pub(crate) quit: Arc<AtomicBool>,
 }
 
 impl GameFocusApp {
@@ -203,7 +205,7 @@ impl GameFocusApp {
             picker: None,
             settings_open: false,
             problem: None,
-            quitting: false,
+            quit: parts.quit,
             drawn,
             icons: HashMap::new(),
             emblem: ctx.load_texture("emblem", emblem, egui::TextureOptions::LINEAR),
@@ -386,7 +388,7 @@ impl GameFocusApp {
                 TrayCommand::CloseAll => self.engine.send(Command::CloseAll),
                 TrayCommand::StartAll => self.engine.send(Command::StartAll),
                 TrayCommand::Exit => {
-                    self.quitting = true;
+                    self.quit.store(true, Ordering::Release);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
@@ -445,7 +447,7 @@ impl eframe::App for GameFocusApp {
         // no tray to bring it back.
         let closing: bool = ctx.input(|input: &egui::InputState| input.viewport().close_requested());
         let hide: bool = self.settings.close_action == CloseAction::HideToTray && self.tray.is_some();
-        if closing && !self.quitting && hide {
+        if closing && !self.quit.load(Ordering::Acquire) && hide {
             self.visibility.hide();
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));

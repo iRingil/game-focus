@@ -39,9 +39,7 @@ pub(crate) enum Glyph {
 pub(crate) enum Tone {
     /// An ordinary button: raised, with a rim.
     Normal,
-    /// The main action while apps can be closed: neon lime.
-    Lime,
-    /// Starting a game: blue.
+    /// A main action (Close all, Play, Add): blue, as everything interactive; lime only tells memory freed.
     Blue,
 }
 
@@ -102,7 +100,6 @@ pub(crate) fn button(ui: &mut Ui, glyph: Glyph, label: &str, tone: Tone) -> Resp
     let palette: &theme::Palette = theme::palette(ui.ctx());
     let (fill, ink, rim): (Color32, Color32, Stroke) = match tone {
         Tone::Normal => (palette.raised, palette.text, Stroke::new(1.0, palette.line)),
-        Tone::Lime => (palette.lime_fill, palette.on_lime, Stroke::NONE),
         Tone::Blue => (palette.blue_fill, palette.on_blue, Stroke::NONE),
     };
     let font: egui::FontId = if tone == Tone::Normal { theme::body(14.5) } else { theme::strong(14.5) };
@@ -165,12 +162,12 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     }
     let position: f32 = ui.ctx().animate_bool_responsive(response.id, *on);
     let palette: &theme::Palette = theme::palette(ui.ctx());
-    let track: Color32 = if *on { palette.lime_fill } else { palette.raised };
+    let track: Color32 = if *on { palette.blue_fill } else { palette.raised };
     let rim: Stroke = if *on { Stroke::NONE } else { Stroke::new(1.0, palette.line) };
     let painter: &egui::Painter = ui.painter();
     painter.rect(rect, CornerRadius::same(11), track, rim, StrokeKind::Inside);
     let knob_x: f32 = egui::lerp((rect.left() + 11.0)..=(rect.right() - 11.0), position);
-    let knob: Color32 = if *on { palette.on_lime } else { palette.muted };
+    let knob: Color32 = if *on { palette.on_blue } else { palette.muted };
     painter.circle_filled(pos2(knob_x, rect.center().y), 7.5, knob);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
