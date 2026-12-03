@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, Layout, RichText, Stroke, Ui, Vec2};
 
-use super::{GameFocusApp, dialog_frame};
+use super::{GameFocusApp, dialog_buttons, dialog_frame};
 use crate::engine::Command;
 use crate::engine::store::{CloseAction, MAX_RESTORE_DELAY_SECONDS};
 use crate::i18n::{Language, Text};
@@ -122,7 +122,7 @@ impl GameFocusApp {
                     }
                 });
                 ui.add_space(14.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
+                dialog_buttons(ui, |ui: &mut Ui| {
                     if glyphs::button(ui, Glyph::Cross, self.text(Text::Close), Tone::Normal).clicked() {
                         close = true;
                     }

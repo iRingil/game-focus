@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2,
 };
 
-use super::{Browse, GameFocusApp, ICON_SIZE, dialog_frame};
+use super::{Browse, GameFocusApp, ICON_SIZE, dialog_buttons, dialog_frame};
 use crate::engine::Command;
 use crate::engine::apps::{App, AppId, AppKind};
 use crate::i18n::{Text, fill};
@@ -226,7 +226,7 @@ impl GameFocusApp {
             .show(ctx, |ui: &mut Ui| {
                 ui.label(RichText::new(fill(self.text(Text::RemoveQuestion), &[&name])).font(theme::strong(17.0)));
                 ui.add_space(16.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
+                dialog_buttons(ui, |ui: &mut Ui| {
                     if glyphs::button(ui, Glyph::Cross, self.text(Text::Remove), Tone::Blue).clicked() {
                         remove = true;
                     }
