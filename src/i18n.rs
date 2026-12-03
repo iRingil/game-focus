@@ -2,6 +2,8 @@
 
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
+use crate::engine::store::StoredName;
+
 /// Primary language id of Russian in a Windows LANGID (its low 10 bits).
 const LANG_RUSSIAN: u16 = 0x19;
 
@@ -18,28 +20,23 @@ pub(crate) enum Language {
     Russian,
 }
 
-impl Language {
-    /// All languages, in the order offered.
-    pub(crate) const ALL: [Self; 2] = [Self::English, Self::Russian];
+impl StoredName for Language {
+    const ALL: &'static [Self] = &[Self::English, Self::Russian];
 
-    /// The language of the Windows interface: Russian for Russian, English for anything else.
-    pub(crate) fn of_system() -> Self {
-        // SAFETY: plain query without arguments.
-        let language: u16 = unsafe { GetUserDefaultUILanguage() };
-        if language & PRIMARY_LANGUAGE_MASK == LANG_RUSSIAN { Self::Russian } else { Self::English }
-    }
-
-    /// The name stored in the settings.
-    pub(crate) fn key(self) -> &'static str {
+    fn key(self) -> &'static str {
         match self {
             Self::English => "en",
             Self::Russian => "ru",
         }
     }
+}
 
-    /// The language stored as `key`, if it is one.
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|language: &Self| language.key() == key)
+impl Language {
+    /// The language of the Windows interface: Russian for Russian, English for anything else.
+    pub(crate) fn of_system() -> Self {
+        // SAFETY: plain query without arguments.
+        let language: u16 = unsafe { GetUserDefaultUILanguage() };
+        if language & PRIMARY_LANGUAGE_MASK == LANG_RUSSIAN { Self::Russian } else { Self::English }
     }
 
     /// The language's own name, as offered in the settings.
@@ -514,7 +511,7 @@ mod tests {
     /// Languages read back as stored.
     #[test]
     fn languages_round_trip() {
-        for language in Language::ALL {
+        for &language in Language::ALL {
             assert_eq!(Language::from_key(language.key()), Some(language));
         }
     }

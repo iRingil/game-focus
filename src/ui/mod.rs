@@ -454,6 +454,15 @@ fn dialog_buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add);
 }
 
+/// The row of a dialog that has only a Close button, labeled `label`; returns whether it was clicked.
+fn dialog_close_button(ui: &mut Ui, label: &str) -> bool {
+    let mut clicked: bool = false;
+    dialog_buttons(ui, |ui: &mut Ui| {
+        clicked = glyphs::button(ui, glyphs::Glyph::Cross, label, glyphs::Tone::Normal).clicked();
+    });
+    clicked
+}
+
 /// The frame of the dialogs in `palette`.
 fn dialog_frame(palette: &theme::Palette) -> Frame {
     Frame::new()
@@ -578,12 +587,11 @@ impl eframe::App for GameFocusApp {
             let right: Rect =
                 Rect::from_min_size(egui::pos2(full.min.x + half + gutter, full.min.y), Vec2::new(half, full.height()));
             let layout: Layout = Layout::top_down(Align::Min);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(left).layout(layout), |ui: &mut Ui| {
-                self.list(ui, AppKind::Background);
-            });
-            ui.scope_builder(egui::UiBuilder::new().max_rect(right).layout(layout), |ui: &mut Ui| {
-                self.list(ui, AppKind::Game);
-            });
+            for (rect, kind) in [(left, AppKind::Background), (right, AppKind::Game)] {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui: &mut Ui| {
+                    self.list(ui, kind);
+                });
+            }
         });
         let ctx: egui::Context = ui.ctx().clone();
         self.picker_dialog(&ctx);

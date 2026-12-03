@@ -12,6 +12,8 @@ use eframe::egui::{
 };
 use eframe::epaint::text::VariationCoords;
 
+use crate::engine::store::StoredName;
+
 /// The colors of one theme.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Palette {
@@ -113,24 +115,19 @@ pub(crate) enum ThemeChoice {
     Light,
 }
 
-impl ThemeChoice {
-    /// All choices, in the order offered.
-    pub(crate) const ALL: [Self; 3] = [Self::Auto, Self::Dark, Self::Light];
+impl StoredName for ThemeChoice {
+    const ALL: &'static [Self] = &[Self::Auto, Self::Dark, Self::Light];
 
-    /// The name stored in the settings.
-    pub(crate) fn key(self) -> &'static str {
+    fn key(self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::Dark => "dark",
             Self::Light => "light",
         }
     }
+}
 
-    /// The choice stored as `key`, if it is one.
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|choice: &Self| choice.key() == key)
-    }
-
+impl ThemeChoice {
     /// The choice as egui takes it.
     fn preference(self) -> egui::ThemePreference {
         match self {
@@ -368,7 +365,7 @@ mod tests {
     /// Theme choices read back as stored.
     #[test]
     fn theme_choices_round_trip() {
-        for choice in ThemeChoice::ALL {
+        for &choice in ThemeChoice::ALL {
             assert_eq!(ThemeChoice::from_key(choice.key()), Some(choice));
         }
     }
