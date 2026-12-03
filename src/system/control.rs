@@ -282,6 +282,10 @@ impl Launch {
     ///
     /// Fails when Windows refuses to start the process, or the desktop's rights cannot be had.
     pub(crate) fn start(&self) -> Result<(), StartError> {
+        // Told apart from other refusals: the user can do something about it.
+        if !self.program.is_file() {
+            return Err(StartError::NotFound(self.program.clone()));
+        }
         let program: HSTRING = HSTRING::from(self.program.as_os_str());
         let mut line: Vec<u16> = format!("\"{}\" {}", self.program.display(), self.arguments)
             .trim_end()
@@ -389,6 +393,9 @@ pub(crate) enum StartError {
     /// No desktop (Explorer) runs, whose rights an app without administrator rights is started with.
     #[error("no desktop to start the app with ordinary rights")]
     NoDesktop,
+    /// The program is not there (removed, renamed, its drive gone).
+    #[error("{} is not there", .0.display())]
+    NotFound(PathBuf),
     /// Windows refused to start the process.
     #[error("{0}")]
     Spawn(#[source] windows::core::Error),

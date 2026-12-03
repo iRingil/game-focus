@@ -159,6 +159,30 @@ pub(crate) enum Text {
     RunAsAdmin,
     /// Info of the administrator switch.
     RunAsAdminInfo,
+    /// Event: GameFocus started.
+    EventStarted,
+    /// Event: {0} the game running now.
+    EventGameRunning,
+    /// Event: {0} the game that ended.
+    EventGameEnded,
+    /// Event: Play started {0}.
+    EventLaunched,
+    /// Event: {0} apps closed, {1} memory freed.
+    EventAppsClosed,
+    /// Event: {0} apps started.
+    EventAppsStarted,
+    /// Event: {0} the apps not closed.
+    EventNotClosed,
+    /// Event: {0} not started, its file {1} is not there.
+    EventMissing,
+    /// Event: {0} not started, {1} Windows' reason.
+    EventRefused,
+    /// Event: the worker ended by an internal error.
+    EventWatchingStopped,
+    /// Status bar: link opening the log.
+    OpenLog,
+    /// Tooltip of the log link: {0} the log's path.
+    OpenLogHint,
     /// Button: add.
     Add,
     /// Button: cancel.
@@ -177,8 +201,6 @@ pub(crate) enum Text {
     NotClosed,
     /// Notification: these apps did not start; {0} their names.
     NotStarted,
-    /// A problem: {0} what went wrong.
-    Problem,
     /// Memory line: {0} in use of {1} in all.
     MemoryInUse,
     /// An app of the list does not run.
@@ -197,8 +219,6 @@ pub(crate) enum Text {
     RenameHint,
     /// What starting with Windows does.
     StartWithWindowsHint,
-    /// Button: dismiss a problem.
-    Dismiss,
     /// Setting: what the window's close button does.
     CloseButton,
     /// Close button choice: hide to the tray.
@@ -306,6 +326,21 @@ impl Text {
                 "For a game or launcher that needs administrator rights. Play starts it (the launcher, if set) with them,                  without asking: GameFocus has them already.",
                 "Для игры или лаунчера, которым нужны права администратора. «Играть» запустит их (лаунчер, если он                  указан) с этими правами без запроса: у GameFocus они уже есть.",
             ),
+            Self::EventStarted => ("GameFocus started", "GameFocus запущена"),
+            Self::EventGameRunning => ("Game running: {0}", "Игра запущена: {0}"),
+            Self::EventGameEnded => ("Game closed: {0}", "Игра закрыта: {0}"),
+            Self::EventLaunched => ("Starting {0}", "Запускаю {0}"),
+            Self::EventAppsClosed => ("Closed {0} apps, freed {1}", "Закрыто программ: {0}, освобождено {1}"),
+            Self::EventAppsStarted => ("Started {0} apps", "Запущено программ: {0}"),
+            Self::EventNotClosed => ("Could not close: {0}", "Не удалось закрыть: {0}"),
+            Self::EventMissing => ("Could not start {0}: there is no {1}", "Не удалось запустить {0}: нет файла {1}"),
+            Self::EventRefused => ("Could not start {0}: {1}", "Не удалось запустить {0}: {1}"),
+            Self::EventWatchingStopped => (
+                "Watching stopped by an internal error: see the log",
+                "Слежение остановилось из-за внутренней ошибки, подробности в журнале",
+            ),
+            Self::OpenLog => ("Log", "Журнал"),
+            Self::OpenLogHint => ("Open the log: {0}", "Открыть журнал: {0}"),
             Self::Add => ("Add", "Добавить"),
             Self::Cancel => ("Cancel", "Отмена"),
             Self::Search => ("Search", "Поиск"),
@@ -315,7 +350,6 @@ impl Text {
             Self::TrayExit => ("Exit", "Выход"),
             Self::NotClosed => ("Not closed: {0}", "Не закрылись: {0}"),
             Self::NotStarted => ("Not started: {0}", "Не запустились: {0}"),
-            Self::Problem => ("{0}", "{0}"),
             Self::MemoryInUse => ("{0} of {1} in use", "Занято {0} из {1}"),
             Self::NotRunning => ("not running", "не запущена"),
             Self::Gigabytes => ("GB", "ГБ"),
@@ -333,7 +367,6 @@ impl Text {
                 "Starts hidden in the tray, with administrator rights, without asking.",
                 "Запускается скрытой в трее, с правами администратора, без запроса.",
             ),
-            Self::Dismiss => ("Dismiss", "Скрыть"),
             Self::CloseButton => ("Window close button", "Крестик окна"),
             Self::CloseHides => ("Hides to the tray", "Сворачивает в трей"),
             Self::CloseQuits => ("Quits GameFocus", "Закрывает GameFocus"),
@@ -389,7 +422,15 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 6] = [
+        let texts: [Text; 14] = [
+            Text::EventGameRunning,
+            Text::EventGameEnded,
+            Text::EventLaunched,
+            Text::EventAppsClosed,
+            Text::EventAppsStarted,
+            Text::EventNotClosed,
+            Text::EventMissing,
+            Text::EventRefused,
             Text::StatusPlaying,
             Text::StatusRestoring,
             Text::StatusClosed,

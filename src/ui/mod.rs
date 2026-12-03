@@ -11,6 +11,7 @@ mod lists;
 mod picker;
 mod settings;
 mod state;
+mod status_bar;
 pub(crate) mod theme;
 mod top_bar;
 pub(crate) mod tray;
@@ -28,6 +29,7 @@ use picker::Picker;
 
 use crate::APP_NAME;
 use crate::engine::apps::{App, AppId, AppKind, NewApp};
+use crate::engine::event::{Event, EventKind};
 use crate::engine::store::{CloseAction, Settings, Store};
 use crate::engine::watcher::Mode;
 use crate::engine::{Busy, Command, Engine, Status};
@@ -86,8 +88,12 @@ pub(crate) struct GameFocusApp {
     picker: Option<Picker>,
     /// Whether the settings dialog is open.
     settings_open: bool,
-    /// The last problem to show, if any.
-    problem: Option<String>,
+    /// What happened, oldest first (the status bar shows the last ones).
+    events: Vec<Event>,
+    /// The log file, opened from the status bar.
+    log_path: Option<PathBuf>,
+    /// Whether the worker's end was told already.
+    worker_lost: bool,
     /// Set when GameFocus must quit for good (the tray's Exit, Ctrl+C): closing the window then quits.
     quit: Arc<AtomicBool>,
     /// Set once the first frame was drawn (a window started to the tray hides itself after it).
@@ -172,6 +178,8 @@ pub(crate) struct AppParts {
     pub(crate) visibility: Visibility,
     /// Set by whoever wants GameFocus to quit for good (Ctrl+C), whatever the close button does.
     pub(crate) quit: Arc<AtomicBool>,
+    /// The log file, if it could be opened.
+    pub(crate) log_path: Option<PathBuf>,
 }
 
 impl GameFocusApp {
@@ -204,7 +212,9 @@ impl GameFocusApp {
             starts_with_windows: SignInTask::exists(),
             picker: None,
             settings_open: false,
-            problem: None,
+            events: vec![Event::now(EventKind::Started)],
+            log_path: parts.log_path,
+            worker_lost: false,
             quit: parts.quit,
             drawn,
             icons: HashMap::new(),
@@ -302,10 +312,24 @@ impl GameFocusApp {
             .fold(0, u64::saturating_add)
     }
 
+    /// Notes `event` for the status bar, keeping the recent ones.
+    pub(super) fn note(&mut self, event: Event) {
+        /// How many events are kept.
+        const KEPT: usize = 50;
+        self.events.push(event);
+        let extra: usize = self.events.len().saturating_sub(KEPT);
+        self.events.drain(..extra);
+    }
+
+    /// Notes the problem `problem` (logged, shown in the status bar).
+    pub(super) fn problem(&mut self, problem: String) {
+        self.note(Event::now(EventKind::Problem(problem)));
+    }
+
     /// Saves the settings; a failure is shown.
     pub(super) fn save_settings(&mut self) {
         if let Err(error) = self.store.save_settings(&self.settings) {
-            self.problem = Some(error.to_string());
+            self.problem(error.to_string());
         }
     }
 
@@ -339,7 +363,7 @@ impl GameFocusApp {
                 self.apps.push(added);
                 self.engine.send(Command::Apps(self.apps.clone()));
             }
-            Err(error) => self.problem = Some(error.to_string()),
+            Err(error) => self.problem(error.to_string()),
         }
     }
 
@@ -350,7 +374,7 @@ impl GameFocusApp {
                 self.apps.retain(|app: &App| app.id != id);
                 self.engine.send(Command::Apps(self.apps.clone()));
             }
-            Err(error) => self.problem = Some(error.to_string()),
+            Err(error) => self.problem(error.to_string()),
         }
     }
 
@@ -434,6 +458,14 @@ impl eframe::App for GameFocusApp {
         if let Some(status) = self.engine.latest_status() {
             self.status = status;
         }
+        for event in self.engine.new_events() {
+            self.note(event);
+        }
+        // The worker ends only when told to, or by a bug (its panic is in the log).
+        if !self.worker_lost && !self.quit.load(Ordering::Acquire) && self.engine.has_ended() {
+            self.worker_lost = true;
+            self.note(Event::now(EventKind::WatchingStopped));
+        }
         self.handle_tray(ctx);
         if let Some(taskbar) = self.taskbar_changes.try_iter().last() {
             self.taskbar = taskbar;
@@ -480,6 +512,14 @@ impl eframe::App for GameFocusApp {
             .frame(bar)
             .show_separator_line(false)
             .show(ui, |ui: &mut Ui| self.top_bar(ui));
+        let status_bar: Frame = Frame::new()
+            .fill(theme::palette(ui.ctx()).surface)
+            .inner_margin(Margin::symmetric(20, 8))
+            .stroke(Stroke::new(1.0, theme::palette(ui.ctx()).line.gamma_multiply(0.6)));
+        egui::Panel::bottom("status bar")
+            .frame(status_bar)
+            .show_separator_line(false)
+            .show(ui, |ui: &mut Ui| self.status_bar(ui));
         let state: Frame = Frame::new().fill(theme::palette(ui.ctx()).surface).inner_margin(Margin {
             left: 24,
             right: 24,
