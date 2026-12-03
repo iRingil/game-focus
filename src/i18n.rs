@@ -173,7 +173,7 @@ pub(crate) enum Text {
     EventAppsStarted,
     /// Event: {0} the apps not closed.
     EventNotClosed,
-    /// Event: {0} not started, its file {1} is not there.
+    /// Event: {0} not started, its exe or folder {1} is not there.
     EventMissing,
     /// Event: {0} not started, {1} Windows' reason.
     EventRefused,
@@ -333,7 +333,7 @@ impl Text {
             Self::EventAppsClosed => ("Closed {0} apps, freed {1}", "Закрыто программ: {0}, освобождено {1}"),
             Self::EventAppsStarted => ("Started {0} apps", "Запущено программ: {0}"),
             Self::EventNotClosed => ("Could not close: {0}", "Не удалось закрыть: {0}"),
-            Self::EventMissing => ("Could not start {0}: there is no {1}", "Не удалось запустить {0}: нет файла {1}"),
+            Self::EventMissing => ("Could not start {0}: {1} is not there", "Не удалось запустить {0}: нет {1}"),
             Self::EventRefused => ("Could not start {0}: {1}", "Не удалось запустить {0}: {1}"),
             Self::EventWatchingStopped => (
                 "Watching stopped by an internal error: see the log",

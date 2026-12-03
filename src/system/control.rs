@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_TIMEOUT, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_DIRECTORY, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE, HWND, LPARAM, WAIT_TIMEOUT, WIN32_ERROR,
+    WPARAM,
+};
 use windows::Win32::Security::{
     DuplicateTokenEx, SecurityImpersonation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY,
     TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary,
@@ -275,6 +278,21 @@ impl Launch {
         }
     }
 
+    /// What Windows' refusal `error` to start the app means: no such program (or folder to start it in), told apart
+    /// as the user can do something about it, or another refusal. Nothing is checked before starting: the file could
+    /// go between the check and the start; Windows' answer is the one that counts.
+    fn refused(&self, error: windows::core::Error) -> StartError {
+        let is = |code: WIN32_ERROR| -> bool { error.code() == code.to_hresult() };
+        if is(ERROR_DIRECTORY) {
+            // The folder to start in is gone (the program may be there).
+            StartError::NotFound(self.directory.clone().unwrap_or_else(|| self.program.clone()))
+        } else if is(ERROR_FILE_NOT_FOUND) || is(ERROR_PATH_NOT_FOUND) {
+            StartError::NotFound(self.program.clone())
+        } else {
+            StartError::Spawn(error)
+        }
+    }
+
     /// Starts the app: with administrator rights (GameFocus's own) when it ran with them, else with the rights of the
     /// signed-in user's desktop (Explorer's). Nothing of GameFocus is inherited: no handles, no console.
     ///
@@ -282,10 +300,6 @@ impl Launch {
     ///
     /// Fails when Windows refuses to start the process, or the desktop's rights cannot be had.
     pub(crate) fn start(&self) -> Result<(), StartError> {
-        // Told apart from other refusals: the user can do something about it.
-        if !self.program.is_file() {
-            return Err(StartError::NotFound(self.program.clone()));
-        }
         let program: HSTRING = HSTRING::from(self.program.as_os_str());
         let mut line: Vec<u16> = format!("\"{}\" {}", self.program.display(), self.arguments)
             .trim_end()
@@ -319,7 +333,7 @@ impl Launch {
                     &raw mut started,
                 )
             }
-            .map_err(StartError::Spawn)?;
+            .map_err(|error: windows::core::Error| self.refused(error))?;
         } else {
             let token: Owned<HANDLE> = desktop_token()?;
             // SAFETY: as above; `token` is a primary token owned for the call. CreateProcessWithTokenW never
@@ -337,7 +351,7 @@ impl Launch {
                     &raw mut started,
                 )
             }
-            .map_err(StartError::Spawn)?;
+            .map_err(|error: windows::core::Error| self.refused(error))?;
         }
         // SAFETY: the handles were just returned to us and are owned only here; dropping closes them.
         drop(unsafe { (Owned::new(started.hProcess), Owned::new(started.hThread)) });
@@ -393,7 +407,7 @@ pub(crate) enum StartError {
     /// No desktop (Explorer) runs, whose rights an app without administrator rights is started with.
     #[error("no desktop to start the app with ordinary rights")]
     NoDesktop,
-    /// The program is not there (removed, renamed, its drive gone).
+    /// The program, or the folder it starts in, is not there (removed, renamed, its drive gone).
     #[error("{} is not there", .0.display())]
     NotFound(PathBuf),
     /// Windows refused to start the process.
@@ -550,6 +564,30 @@ mod tests {
                 }
                 None => println!("   after: NOT RUNNING"),
             }
+        }
+    }
+
+    /// A missing program, or a missing folder to start in, is told as such by Windows' refusal, with and without
+    /// administrator rights; nothing starts.
+    #[test]
+    #[ignore = "calls CreateProcess on this PC (nothing starts)"]
+    fn live_missing_files_are_told() {
+        let windows: &Path = Path::new(r"C:\Windows");
+        let gone_folder: PathBuf = PathBuf::from(r"C:\GameFocus-nowhere");
+        let charmap: &Path = Path::new(r"C:\Windows\System32\charmap.exe");
+        for elevated in [false, true] {
+            // The exe is gone, its folder is there.
+            let gone_exe: PathBuf = windows.join("GameFocus-nowhere.exe");
+            let result: Result<(), StartError> = Launch::given(&gone_exe, "", elevated).start();
+            assert!(matches!(result, Err(StartError::NotFound(ref path)) if *path == gone_exe), "{result:?}");
+            // The whole folder is gone: Windows notices the folder to start in first.
+            let result: Result<(), StartError> = Launch::given(&gone_folder.join("game.exe"), "", elevated).start();
+            assert!(matches!(result, Err(StartError::NotFound(ref path)) if *path == gone_folder), "{result:?}");
+            // The exe is there, the folder to start in is not.
+            let mut launch: Launch = Launch::given(charmap, "", elevated);
+            launch.directory = Some(gone_folder.clone());
+            let result: Result<(), StartError> = launch.start();
+            assert!(matches!(result, Err(StartError::NotFound(ref path)) if *path == gone_folder), "{result:?}");
         }
     }
 }
