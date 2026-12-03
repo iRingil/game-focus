@@ -9,3 +9,6 @@
 .run
 # Claude Code: project instructions and local settings
 /.claude
+
+# Installer output (infrastructure/inno/build.cmd)
+/build/
