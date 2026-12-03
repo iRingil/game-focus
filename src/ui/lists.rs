@@ -124,9 +124,10 @@ impl GameFocusApp {
                 ui.set_min_size(Vec2::new(ui.available_width(), (height - 18.0).max(0.0)));
                 if rows.is_empty() {
                     ui.add_space(10.0);
-                    ui.horizontal(|ui: &mut Ui| {
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(self.text(empty)).color(theme::palette(ui.ctx()).muted));
+                    // Wrapped at the well's width: a row (`horizontal`) would cut it off.
+                    Frame::new().inner_margin(Margin::symmetric(8, 0)).show(ui, |ui: &mut Ui| {
+                        let hint: RichText = RichText::new(self.text(empty)).color(theme::palette(ui.ctx()).muted);
+                        ui.add(egui::Label::new(hint).wrap());
                     });
                     return;
                 }

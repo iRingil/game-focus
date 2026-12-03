@@ -26,10 +26,11 @@ use crate::ui::{art, tray};
 pub(crate) const APP_NAME: &str = "GameFocus";
 
 /// Inner size of the window, logical points.
-const WINDOW_SIZE: [f32; 2] = [860.0, 680.0];
+const WINDOW_SIZE: [f32; 2] = [960.0, 720.0];
 
-/// Smallest inner size of the window, logical points.
-const MIN_WINDOW_SIZE: [f32; 2] = [640.0, 420.0];
+/// Smallest inner size of the window, logical points: the widest line in Russian fits (a list's heading with Add…
+/// and Browse…, ≈ 920 pt; the top bar and the memory legend need less), and a list still shows three rows.
+const MIN_WINDOW_SIZE: [f32; 2] = [960.0, 600.0];
 
 /// Size of the window icon, in pixels.
 const WINDOW_ICON_SIZE: u32 = 64;

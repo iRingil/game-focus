@@ -86,11 +86,12 @@ impl NewApp {
     }
 
     /// A game the user described: its exe `exe` (what is watched: background apps close when it starts) and how Play
-    /// starts it: through `launcher` (exe, arguments) when it has one, else `exe` with `arguments`.
-    pub(crate) fn game(exe: &Path, arguments: &str, launcher: Option<(&Path, &str)>) -> Self {
+    /// starts it: through `launcher` (exe, arguments) when it has one, else `exe` with `arguments`; with administrator
+    /// rights when `elevated`.
+    pub(crate) fn game(exe: &Path, arguments: &str, launcher: Option<(&Path, &str)>, elevated: bool) -> Self {
         let launch: Launch = match launcher {
-            Some((program, arguments)) => Launch::given(program, arguments),
-            None => Launch::given(exe, arguments),
+            Some((program, arguments)) => Launch::given(program, arguments, elevated),
+            None => Launch::given(exe, arguments, elevated),
         };
         Self { kind: AppKind::Game, name: display_name(exe), exe_path: exe.to_path_buf(), launch }
     }

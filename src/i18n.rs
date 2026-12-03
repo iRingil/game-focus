@@ -155,6 +155,10 @@ pub(crate) enum Text {
     LauncherNotFound,
     /// Game dialog: the game is in the list already.
     GameListed,
+    /// Game dialog: start with administrator rights.
+    RunAsAdmin,
+    /// Info of the administrator switch.
+    RunAsAdminInfo,
     /// Button: add.
     Add,
     /// Button: cancel.
@@ -297,6 +301,11 @@ impl Text {
                 ("The launcher's exe file is not there.", "Exe-файла лаунчера по этому пути нет.")
             }
             Self::GameListed => ("This game is in the list already.", "Эта игра уже в списке."),
+            Self::RunAsAdmin => ("Run as administrator", "Запускать от администратора"),
+            Self::RunAsAdminInfo => (
+                "For a game or launcher that needs administrator rights. Play starts it (the launcher, if set) with them,                  without asking: GameFocus has them already.",
+                "Для игры или лаунчера, которым нужны права администратора. «Играть» запустит их (лаунчер, если он                  указан) с этими правами без запроса: у GameFocus они уже есть.",
+            ),
             Self::Add => ("Add", "Добавить"),
             Self::Cancel => ("Cancel", "Отмена"),
             Self::Search => ("Search", "Поиск"),
