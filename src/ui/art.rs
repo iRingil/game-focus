@@ -11,6 +11,10 @@ pub(crate) const BRAND: Palette =
 /// Samples per pixel side for smooth edges.
 const SUPERSAMPLING: u32 = 4;
 
+/// How much the shapes (measured on the artwork, which has wide margins) are enlarged to fill the icon as other icons
+/// do: the ticks then end at 0.49 of the side from the center, as in the cropped artwork (`assets/icon`).
+const GROWTH: f32 = 1.14;
+
 /// The shapes, in fractions of the icon's side, measured from the center (y down).
 mod shape {
     /// Radius of the ring's middle line.
@@ -83,8 +87,9 @@ enum Part {
 /// The emblem `size` × `size` pixels in `palette`, as RGBA rows from the top.
 pub(crate) fn emblem(size: u32, palette: Palette) -> Vec<u8> {
     let side: f32 = size as f32;
-    // Thin parts are at least this thick (half, in fractions of the side), so they don't fade away in small icons.
-    let min_half: f32 = 0.6 / side;
+    // Thin parts are at least this thick (half, in fractions of the side), so they don't fade away in small icons; in
+    // the shapes' own measure, before they are enlarged.
+    let min_half: f32 = 0.6 / side / GROWTH;
     let samples: f32 = (SUPERSAMPLING * SUPERSAMPLING) as f32;
     let mut pixels: Vec<u8> = Vec::with_capacity(size.saturating_mul(size).saturating_mul(4) as usize);
     for row in 0..size {
@@ -95,7 +100,7 @@ pub(crate) fn emblem(size: u32, palette: Palette) -> Vec<u8> {
                 for sub_column in 0..SUPERSAMPLING {
                     let x: f32 = (column as f32 + (sub_column as f32 + 0.5) / SUPERSAMPLING as f32) / side - 0.5;
                     let y: f32 = (row as f32 + (sub_row as f32 + 0.5) / SUPERSAMPLING as f32) / side - 0.5;
-                    let color: Option<[u8; 4]> = match part(x, y, min_half) {
+                    let color: Option<[u8; 4]> = match part(x / GROWTH, y / GROWTH, min_half) {
                         Part::Empty => None,
                         Part::Reticle => Some(palette.reticle),
                         Part::Pad => Some(palette.pad),
