@@ -34,6 +34,8 @@ pub(super) struct GameForm {
     launcher: String,
     /// The launcher's arguments.
     launcher_arguments: String,
+    /// Whether Play starts the game (or its launcher) with administrator rights.
+    elevated: bool,
 }
 
 impl GameForm {
@@ -75,7 +77,7 @@ impl GameForm {
         let launcher: PathBuf = path_of(&self.launcher);
         let by: Option<(&Path, &str)> =
             self.by_launcher.then_some((launcher.as_path(), self.launcher_arguments.as_str()));
-        NewApp::game(&path_of(&self.exe), &self.arguments, by)
+        NewApp::game(&path_of(&self.exe), &self.arguments, by, self.elevated)
     }
 }
 
@@ -121,6 +123,9 @@ impl GameFocusApp {
                         (self.text(Text::Arguments), self.text(Text::LauncherArgumentsInfo));
                     text_row(ui, label, info, optional, true, &mut form.launcher_arguments);
                 }
+                row(ui, self.text(Text::RunAsAdmin), self.text(Text::RunAsAdminInfo), |ui: &mut Ui| {
+                    glyphs::switch(ui, &mut form.elevated);
+                });
                 ui.add_space(14.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
                     ui.add_enabled_ui(problem.is_none(), |ui: &mut Ui| {

@@ -263,14 +263,15 @@ impl Launch {
         }
     }
 
-    /// The launch the user gave: `program` with `arguments`, in the program's folder, with the user's normal rights.
-    pub(crate) fn given(program: &Path, arguments: &str) -> Self {
+    /// The launch the user gave: `program` with `arguments`, in the program's folder, with administrator rights when
+    /// `elevated`, else with the user's normal rights.
+    pub(crate) fn given(program: &Path, arguments: &str, elevated: bool) -> Self {
         Self {
             program: program.to_path_buf(),
             arguments: arguments.trim().to_owned(),
             directory: program.parent().map(Path::to_path_buf),
             origin: LaunchOrigin::User,
-            elevated: false,
+            elevated,
         }
     }
 
