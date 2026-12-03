@@ -1,11 +1,12 @@
-//! The picker of running apps (heaviest first, with search) and the exe file dialog.
+//! The picker of running background apps (heaviest first, with search) and the exe file dialog.
 
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Align, Layout, Margin, Rect, RichText, Sense, TextureHandle, Ui, Vec2};
 
+use super::game_form::GameForm;
 use super::lists::{RowKey, icon_image, row_frame};
-use super::{GameFocusApp, dialog_frame};
+use super::{Browse, GameFocusApp, dialog_frame};
 use crate::engine::apps::{App, AppKind, CaptureError, NewApp, display_name};
 use crate::i18n::Text;
 use crate::system::autostart::{AutostartEntry, same_file};
@@ -33,11 +34,9 @@ pub(super) struct Candidate {
     bytes: u64,
 }
 
-/// The picker of running apps, open for one list.
+/// The picker of running apps, adding background apps.
 #[derive(Debug)]
 pub(super) struct Picker {
-    /// The list the picked apps go into.
-    kind: AppKind,
     /// The running apps not in any list yet, heaviest first.
     candidates: Vec<Candidate>,
     /// The search text.
@@ -57,8 +56,8 @@ fn is_under(path: &Path, folder: Option<&Path>) -> bool {
 }
 
 impl GameFocusApp {
-    /// Opens the picker of running apps for the list `kind`.
-    pub(super) fn open_picker(&mut self, kind: AppKind) {
+    /// Opens the picker of running apps.
+    pub(super) fn open_picker(&mut self) {
         let own_exe: Option<PathBuf> = std::env::current_exe().ok();
         let windows: Option<PathBuf> = std::env::var_os("SystemRoot").map(PathBuf::from);
         let groups: Vec<ExeGroup> = ExeGroup::running_in_own_session().unwrap_or_default();
@@ -74,35 +73,38 @@ impl GameFocusApp {
             })
             .collect();
         candidates.sort_by_key(|candidate: &Candidate| std::cmp::Reverse(candidate.bytes));
-        self.picker = Some(Picker {
-            kind,
-            candidates,
-            search: String::new(),
-            autostart: AutostartEntry::list_all(),
-            focused: false,
-        });
+        self.picker =
+            Some(Picker { candidates, search: String::new(), autostart: AutostartEntry::list_all(), focused: false });
     }
 
-    /// Adds an app of the list `kind` chosen by its exe file, in a dialog owned by the window `frame` (so it stays
-    /// above it; the window waits while it is open).
-    pub(super) fn choose_file(&mut self, kind: AppKind, frame: &eframe::Frame) {
+    /// Chooses an exe file for `target`, in a dialog owned by the window `frame` (so it stays above it; the window
+    /// waits while it is open): a background app is added at once; a game's exe or launcher goes into the game
+    /// dialog, which a game's exe opens (and a cancelled first choice closes again).
+    pub(super) fn browse(&mut self, target: Browse, frame: &eframe::Frame) {
         let picked: Option<PathBuf> = rfd::FileDialog::new().set_parent(frame).add_filter("exe", &["exe"]).pick_file();
-        if let Some(exe) = picked {
-            if self.apps.iter().any(|app: &App| same_file(&app.exe_path, &exe)) {
-                return;
+        match target {
+            Browse::Background => {
+                let Some(exe) = picked else { return };
+                if self.apps.iter().any(|app: &App| same_file(&app.exe_path, &exe)) {
+                    return;
+                }
+                let new: NewApp = NewApp::from_file(AppKind::Background, &exe, &AutostartEntry::list_all());
+                self.add(&new);
             }
-            let new: NewApp = NewApp::from_file(kind, &exe, &AutostartEntry::list_all());
-            self.add(&new);
+            Browse::Game | Browse::Launcher => {
+                let form: &mut GameForm = self.game_form.get_or_insert_with(GameForm::default);
+                match picked {
+                    Some(exe) => form.set(target, &exe),
+                    None if form.is_empty() => self.game_form = None,
+                    None => {}
+                }
+            }
         }
     }
 
     /// The picker of running apps, while open.
     pub(super) fn picker_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut picker) = self.picker.take() else { return };
-        let title: Text = match picker.kind {
-            AppKind::Background => Text::PickBackground,
-            AppKind::Game => Text::PickGame,
-        };
         let screen: Rect = ctx.content_rect();
         let width: f32 = PICKER_WIDTH.min(screen.width() - 80.0).max(200.0);
         let list_height: f32 = (screen.height() - 260.0).clamp(PICKER_MIN_LIST, PICKER_MAX_LIST);
@@ -112,7 +114,7 @@ impl GameFocusApp {
             .frame(dialog_frame(theme::palette(ctx)))
             .show(ctx, |ui: &mut Ui| {
                 ui.set_width(width);
-                ui.label(RichText::new(self.text(title)).font(theme::strong(19.0)));
+                ui.label(RichText::new(self.text(Text::PickBackground)).font(theme::strong(19.0)));
                 ui.label(RichText::new(self.text(Text::PickerHint)).color(theme::palette(ui.ctx()).muted));
                 ui.add_space(10.0);
                 let search: egui::Response = ui.add(
@@ -170,11 +172,7 @@ impl GameFocusApp {
         {
             let candidate: Candidate = picker.candidates.remove(index);
             let added: Result<NewApp, CaptureError> =
-                NewApp::from_running(picker.kind, &candidate.group, &picker.autostart);
-            // One game is picked at a time; background apps are picked one after another.
-            if picker.kind == AppKind::Game {
-                close = true;
-            }
+                NewApp::from_running(AppKind::Background, &candidate.group, &picker.autostart);
             match added {
                 Ok(app) => {
                     self.add(&app);

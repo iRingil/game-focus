@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2,
 };
 
-use super::{GameFocusApp, ICON_SIZE};
+use super::{Browse, GameFocusApp, ICON_SIZE};
 use crate::engine::Command;
 use crate::engine::apps::{App, AppId, AppKind};
 use crate::i18n::Text;
@@ -100,10 +100,16 @@ impl GameFocusApp {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui: &mut Ui| {
                 if glyphs::button(ui, Glyph::Folder, self.text(Text::ChooseExe), Tone::Normal).clicked() {
-                    self.browse_for = Some(kind);
+                    self.browse_for = Some(match kind {
+                        AppKind::Background => Browse::Background,
+                        AppKind::Game => Browse::Game,
+                    });
                 }
-                if glyphs::button(ui, Glyph::Plus, self.text(Text::AddRunning), Tone::Normal).clicked() {
-                    self.open_picker(kind);
+                // Games are described in the game dialog (exe, launcher): Browse only.
+                if kind == AppKind::Background
+                    && glyphs::button(ui, Glyph::Plus, self.text(Text::AddRunning), Tone::Normal).clicked()
+                {
+                    self.open_picker();
                 }
             });
         });

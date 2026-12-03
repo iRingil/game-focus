@@ -87,9 +87,9 @@ pub(crate) enum Text {
     BackgroundApps,
     /// The list of games.
     Games,
-    /// Button: add from the running apps.
+    /// Button: add background apps from the running ones.
     AddRunning,
-    /// Button: add a game by its exe file.
+    /// Button: choose an exe file.
     ChooseExe,
     /// Button: start a game.
     Play,
@@ -123,8 +123,42 @@ pub(crate) enum Text {
     StartWithWindows,
     /// Picker title for background apps.
     PickBackground,
-    /// Picker title for games.
-    PickGame,
+    /// Title of the dialog adding a game.
+    AddGame,
+    /// Game dialog: the game's exe.
+    GameExe,
+    /// Info of the game's exe.
+    GameExeInfo,
+    /// Game dialog: arguments.
+    Arguments,
+    /// Hint in an arguments field.
+    Optional,
+    /// Info of the game's arguments.
+    GameArgumentsInfo,
+    /// Game dialog: the game starts through a launcher.
+    ByLauncher,
+    /// Info of the launcher switch.
+    ByLauncherInfo,
+    /// Game dialog: the launcher's exe.
+    LauncherExe,
+    /// Info of the launcher's exe.
+    LauncherExeInfo,
+    /// Info of the launcher's arguments.
+    LauncherArgumentsInfo,
+    /// Game dialog: no game exe chosen.
+    NoGameExe,
+    /// Game dialog: no launcher exe chosen.
+    NoLauncherExe,
+    /// Game dialog: the game's path is not an exe file.
+    GameNotFound,
+    /// Game dialog: the launcher's path is not an exe file.
+    LauncherNotFound,
+    /// Game dialog: the game is in the list already.
+    GameListed,
+    /// Button: add.
+    Add,
+    /// Button: cancel.
+    Cancel,
     /// Search field hint.
     Search,
     /// The picker found nothing.
@@ -219,8 +253,8 @@ impl Text {
                 "Добавьте программы, которые закрывать во время игры: мессенджеры, синхронизацию, мониторинг.",
             ),
             Self::NoGames => (
-                "Add a game while it runs, or find its exe with Browse.",
-                "Добавьте игру, пока она запущена, или найдите её exe через «Обзор».",
+                "Add a game with Browse: its exe, and its launcher if it starts through one.",
+                "Добавьте игру через «Обзор»: её exe и лаунчер, если она запускается через него.",
             ),
             Self::StatusWatching => ("Waiting for a game", "Жду запуска игры"),
             Self::StatusPlaying => ("{0} is running, {1} apps closed", "Запущена {0}, закрыто программ: {1}"),
@@ -234,7 +268,37 @@ impl Text {
             Self::Language => ("Language", "Язык"),
             Self::StartWithWindows => ("Start with Windows", "Запускать вместе с Windows"),
             Self::PickBackground => ("Add background apps", "Добавить фоновые программы"),
-            Self::PickGame => ("Add a game", "Добавить игру"),
+            Self::AddGame => ("Add a game", "Добавить игру"),
+            Self::GameExe => ("Game", "Игра"),
+            Self::GameExeInfo => (
+                "The game's own exe: background apps close when it starts.",
+                "Exe самой игры: фоновые программы закрываются, когда запускается он.",
+            ),
+            Self::Arguments => ("Arguments", "Параметры"),
+            Self::Optional => ("optional", "необязательно"),
+            Self::GameArgumentsInfo => (
+                "Passed to the game when Play starts it. Not used when a launcher starts the game.",
+                "Передаются игре, когда её запускает «Играть». Не используются, если игру запускает лаунчер.",
+            ),
+            Self::ByLauncher => ("Starts through a launcher", "Запускается через лаунчер"),
+            Self::ByLauncherInfo => (
+                "For games that must start through their launcher (sign-in, server connection). Play starts the                  launcher; background apps close only when the game itself starts.",
+                "Для игр, которые нужно запускать через лаунчер (вход, подключение к серверу). «Играть» запускает                  лаунчер; фоновые программы закрываются, только когда запустится сама игра.",
+            ),
+            Self::LauncherExe => ("Launcher", "Лаунчер"),
+            Self::LauncherExeInfo => {
+                ("What Play starts. GameFocus doesn't watch it.", "Его запускает «Играть». GameFocus за ним не следит.")
+            }
+            Self::LauncherArgumentsInfo => ("Passed to the launcher.", "Передаются лаунчеру."),
+            Self::NoGameExe => ("Choose the game's exe file.", "Выберите exe-файл игры."),
+            Self::NoLauncherExe => ("Choose the launcher's exe file.", "Выберите exe-файл лаунчера."),
+            Self::GameNotFound => ("The game's exe file is not there.", "Exe-файла игры по этому пути нет."),
+            Self::LauncherNotFound => {
+                ("The launcher's exe file is not there.", "Exe-файла лаунчера по этому пути нет.")
+            }
+            Self::GameListed => ("This game is in the list already.", "Эта игра уже в списке."),
+            Self::Add => ("Add", "Добавить"),
+            Self::Cancel => ("Cancel", "Отмена"),
             Self::Search => ("Search", "Поиск"),
             Self::NothingFound => ("Nothing found", "Ничего не найдено"),
             Self::Close => ("Close", "Закрыть"),

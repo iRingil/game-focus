@@ -3,7 +3,6 @@
 //! The window sends [`Command`]s and gets [`Status`] back; failures to close or start an app become toasts.
 
 pub(crate) mod apps;
-mod game_tree;
 pub(crate) mod store;
 pub(crate) mod watcher;
 
@@ -14,14 +13,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::engine::apps::{App, AppId, AppKind};
-use crate::engine::game_tree::GameTree;
 use crate::engine::store::{ClosedApp, Store};
 use crate::engine::watcher::{Mode, Phase, Step, Watcher};
 use crate::i18n::{Language, Text, fill};
 use crate::system::autostart::{AutostartEntry, file_key};
 use crate::system::control::{self, CloseOutcome, Launch};
 use crate::system::notify::Notifier;
-use crate::system::process::{self, ExeGroup, LaunchInfo, MemoryUse, ProcessError};
+use crate::system::process::{ExeGroup, LaunchInfo, MemoryUse, ProcessError};
 
 /// How often the running processes are checked.
 const POLL: Duration = Duration::from_secs(5);
@@ -190,8 +188,6 @@ struct Worker {
     measure: bool,
     /// The memory each closed app held when GameFocus closed it, in bytes (not known after a restart of GameFocus).
     freed: HashMap<AppId, u64>,
-    /// The running games' processes, with what their exes started (launchers).
-    games: GameTree,
 }
 
 /// What identifies a file across its names (hard links): its volume serial number and file index.
@@ -214,7 +210,6 @@ impl Worker {
             reported: None,
             measure: true,
             freed: HashMap::new(),
-            games: GameTree::default(),
         };
         worker.set_mode(setup.mode);
         worker
@@ -283,7 +278,14 @@ impl Worker {
 
     /// Looks at the running processes, lets Auto mode decide, and reports the status.
     fn check(&mut self) {
-        let (running, game): (Vec<(AppId, u64)>, Option<AppId>) = self.look();
+        let groups: Vec<ExeGroup> = self.running_groups();
+        let running: Vec<(AppId, u64)> = self.running_apps(&groups);
+        // Only the game's own exe counts: its launcher alone is not playing yet.
+        let game: Option<AppId> = self
+            .apps
+            .iter()
+            .find(|app: &&App| app.kind == AppKind::Game && running.iter().any(|(id, _)| *id == app.id))
+            .map(|app: &App| app.id);
         let step: Option<Step> =
             self.watcher.as_mut().and_then(|watcher: &mut Watcher| watcher.update(game, Instant::now()));
         match step {
@@ -291,37 +293,6 @@ impl Worker {
             Some(Step::RestoreApps) => self.restore_apps(),
             None => self.report(running, None),
         }
-    }
-
-    /// The listed apps running, with the memory each holds, and the game running: a game counts with everything its
-    /// exe started (a launcher's game, even after the launcher closed), its memory too.
-    fn look(&mut self) -> (Vec<(AppId, u64)>, Option<AppId>) {
-        let processes: Vec<(u32, u32, PathBuf)> = process::own_session_processes()
-            .inspect_err(|error: &ProcessError| log::warn!("cannot read the processes: {error}"))
-            .unwrap_or_default();
-        let groups: Vec<ExeGroup> = ExeGroup::group(&processes);
-        let mut running: Vec<(AppId, u64)> = self.running_apps(&groups);
-        let games: Vec<(AppId, PathBuf)> = self
-            .apps
-            .iter()
-            .filter(|app: &&App| app.kind == AppKind::Game)
-            .map(|app: &App| (app.id, app.exe_path.clone()))
-            .collect();
-        let mut roots: Vec<(u32, AppId)> = Vec::new();
-        for (id, exe) in games {
-            if let Some(group) = self.group_of(&groups, &exe) {
-                roots.extend(group.pids.iter().map(|&pid: &u32| (pid, id)));
-            }
-        }
-        let parents: Vec<(u32, u32)> =
-            processes.iter().map(|&(pid, parent, _): &(u32, u32, PathBuf)| (pid, parent)).collect();
-        let Some((game, pids)) = self.games.update(&parents, &roots, process::start_time) else {
-            return (running, None);
-        };
-        let bytes: u64 = if self.measure { process::private_bytes(&pids) } else { 0 };
-        running.retain(|(id, _): &(AppId, u64)| *id != game);
-        running.push((game, bytes));
-        (running, Some(game))
     }
 
     /// The apps running in the user's session, grouped per exe; empty when the list cannot be read.
@@ -472,16 +443,9 @@ impl Worker {
     /// Starts the game `id`.
     fn play(&mut self, id: AppId) {
         let Some(game) = self.apps.iter().find(|app: &&App| app.id == id).cloned() else { return };
-        match game.launch.start() {
-            // Tracked at once: a launcher may start the game and close before the next check.
-            Ok(pid) => match process::start_time(pid) {
-                Some(started) => self.games.add(pid, started, game.id),
-                None => log::info!("{} started and ended already", game.name),
-            },
-            Err(error) => {
-                log::warn!("{} not started: {error}", game.name);
-                self.notify_failures(Text::NotStarted, &[game.name]);
-            }
+        if let Err(error) = game.launch.start() {
+            log::warn!("{} not started: {error}", game.name);
+            self.notify_failures(Text::NotStarted, &[game.name]);
         }
     }
 
@@ -494,7 +458,8 @@ impl Worker {
 
     /// Reports the status after closing or starting, from a fresh look at the processes.
     fn report_after_action(&mut self) {
-        let (running, _): (Vec<(AppId, u64)>, Option<AppId>) = self.look();
+        let groups: Vec<ExeGroup> = self.running_groups();
+        let running: Vec<(AppId, u64)> = self.running_apps(&groups);
         self.report(running, None);
     }
 

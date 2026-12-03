@@ -370,6 +370,7 @@ fn origin_key(origin: LaunchOrigin) -> &'static str {
         LaunchOrigin::Package => "package",
         LaunchOrigin::Autostart => "autostart",
         LaunchOrigin::Running => "running",
+        LaunchOrigin::User => "user",
     }
 }
 
@@ -378,6 +379,7 @@ fn origin_from_key(key: &str) -> LaunchOrigin {
     match key {
         "package" => LaunchOrigin::Package,
         "autostart" => LaunchOrigin::Autostart,
+        "user" => LaunchOrigin::User,
         _ => LaunchOrigin::Running,
     }
 }
