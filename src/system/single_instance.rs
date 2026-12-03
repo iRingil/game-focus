@@ -154,7 +154,7 @@ mod tests {
         let Ok(Claim::First(first)) = claim_named(TEST_NAMES) else { panic!("not the first") };
         assert!(first.quit.is_some() && first.running.is_some());
         let (show_sender, shown): (mpsc::Sender<()>, mpsc::Receiver<()>) = mpsc::channel();
-        let (quit_sender, quitted): (mpsc::Sender<()>, mpsc::Receiver<()>) = mpsc::channel();
+        let (quit_sender, quit_asked): (mpsc::Sender<()>, mpsc::Receiver<()>) = mpsc::channel();
         first.watch(
             move || {
                 let _ = show_sender.send(());
@@ -171,6 +171,6 @@ mod tests {
             unsafe { Owned::new(OpenEventW(EVENT_MODIFY_STATE, false, TEST_NAMES.quit).expect("the quit event")) };
         // SAFETY: `quit` is the open event.
         unsafe { SetEvent(*quit) }.expect("signaled");
-        assert!(quitted.recv_timeout(Duration::from_secs(5)).is_ok(), "asked to quit");
+        assert!(quit_asked.recv_timeout(Duration::from_secs(5)).is_ok(), "asked to quit");
     }
 }
