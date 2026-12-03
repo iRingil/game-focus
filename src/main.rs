@@ -20,19 +20,24 @@ use eframe::egui;
 use crate::engine::store::{Settings, Store};
 use crate::engine::{Engine, EngineSetup, apps};
 use crate::system::single_instance::{Claim, FirstInstance};
-use crate::system::{log_file, sign_in};
+use crate::system::{log_file, screen, sign_in};
 use crate::ui::{AppParts, GameFocusApp, Visibility};
 use crate::ui::{art, tray};
 
 /// The product name: what users and Windows see (window, tray, notifications, data folder, autostart task).
 pub(crate) const APP_NAME: &str = "GameFocus";
 
-/// Inner size of the window, logical points.
+/// Inner size of the window, logical points, when the screen has room for it.
 const WINDOW_SIZE: [f32; 2] = [960.0, 720.0];
 
 /// Smallest inner size of the window, logical points: the widest line in Russian fits (a list's heading with Add…
-/// and Browse…, ≈ 920 pt; the top bar and the memory legend need less), and a list still shows three rows.
-const MIN_WINDOW_SIZE: [f32; 2] = [960.0, 600.0];
+/// and Browse…, ≈ 920 pt; the top bar and the memory legend need less); the height fits a 1366×768 screen at 125 %
+/// (≈ 576 pt of work area) with a list still showing two rows.
+const MIN_WINDOW_SIZE: [f32; 2] = [960.0, 520.0];
+
+/// What the window's frame and title bar add to its inner size, logical points (Windows 11, with its invisible
+/// resize borders).
+const WINDOW_FRAME: [f32; 2] = [16.0, 40.0];
 
 /// Size of the window icon, in pixels.
 const WINDOW_ICON_SIZE: u32 = 64;
@@ -47,6 +52,34 @@ fn load_dlls_from_system32() {
         )
     } {
         log::warn!("cannot restrict where DLLs are loaded from: {error}");
+    }
+}
+
+/// Where the window opens on the work area `work` (outer position) and its inner size: centered, at most
+/// [`WINDOW_SIZE`] and as much as fits, at least [`MIN_WINDOW_SIZE`].
+fn placement(work: screen::Area) -> ([f32; 2], [f32; 2]) {
+    let [frame_width, frame_height] = WINDOW_FRAME;
+    let width: f32 = WINDOW_SIZE[0].min(work.width - frame_width).max(MIN_WINDOW_SIZE[0]);
+    let height: f32 = WINDOW_SIZE[1].min(work.height - frame_height).max(MIN_WINDOW_SIZE[1]);
+    let left: f32 = work.left + ((work.width - width - frame_width) / 2.0).max(0.0);
+    let top: f32 = work.top + ((work.height - height - frame_height) / 2.0).max(0.0);
+    ([left, top], [width, height])
+}
+
+/// Renderer setup: Direct3D 12 only, unless `WGPU_BACKEND` names others. Direct3D 12 is on every Windows 10 and 11,
+/// with the WARP software renderer where no GPU supports it (a VM, Remote Desktop, no display driver); OpenGL there is
+/// only 1.1, too old for egui. The default set also lists Vulkan adapters, which loads every installed Vulkan driver:
+/// the legacy Intel one of older integrated GPUs crashes the process before the window opens (seen in Ping Watch).
+/// No power preference (unless `WGPU_POWER_PREF` sets one): the GPU Windows gives first, as the user chose in Settings
+/// → Display → Graphics; egui's default, high performance, would always wake a laptop's discrete GPU.
+fn renderer_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    let mut setup: eframe::egui_wgpu::WgpuSetupCreateNew =
+        eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backends = eframe::wgpu::Backends::from_env().unwrap_or(eframe::wgpu::Backends::DX12);
+    setup.power_preference = eframe::wgpu::PowerPreference::from_env().unwrap_or(eframe::wgpu::PowerPreference::None);
+    eframe::egui_wgpu::WgpuConfiguration {
+        wgpu_setup: eframe::egui_wgpu::WgpuSetup::CreateNew(setup),
+        ..Default::default()
     }
 }
 
@@ -76,12 +109,24 @@ fn main() -> anyhow::Result<()> {
         width: WINDOW_ICON_SIZE,
         height: WINDOW_ICON_SIZE,
     };
+    // Centered in the screen without the taskbar, as tall as fits (eframe's own centering takes the whole screen and
+    // leaves the bottom under the taskbar on smaller screens).
+    let (position, size): (Option<[f32; 2]>, [f32; 2]) =
+        screen::work_area().map_or((None, WINDOW_SIZE), |work: screen::Area| {
+            let (position, size): ([f32; 2], [f32; 2]) = placement(work);
+            (Some(position), size)
+        });
+    let mut viewport: egui::ViewportBuilder = egui::ViewportBuilder::default();
+    if let Some(position) = position {
+        viewport = viewport.with_position(position);
+    }
     let options: eframe::NativeOptions = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: viewport
             .with_title(APP_NAME)
-            .with_inner_size(WINDOW_SIZE)
+            .with_inner_size(size)
             .with_min_inner_size(MIN_WINDOW_SIZE)
             .with_icon(icon),
+        wgpu_options: renderer_options(),
         ..Default::default()
     };
     eframe::run_native(
@@ -136,4 +181,28 @@ fn main() -> anyhow::Result<()> {
     )
     // `eframe::Error` isn't `Send + Sync`, so it can't go into `anyhow` directly.
     .map_err(|error: eframe::Error| anyhow!("{error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A work area of `width` × `height` points at the screen's corner.
+    fn work(width: f32, height: f32) -> screen::Area {
+        screen::Area { left: 0.0, top: 0.0, width, height }
+    }
+
+    /// On a big screen the window has its full size, centered; on smaller ones it is as tall as fits (title bar
+    /// included), never below the minimum.
+    #[test]
+    fn the_window_fits_the_work_area() {
+        assert_eq!(placement(work(2560.0, 1392.0)), ([792.0, 316.0], [960.0, 720.0]));
+        // 1440 × 900 at 150 % minus the taskbar: fits whole.
+        assert_eq!(placement(work(1440.0, 852.0)), ([232.0, 46.0], [960.0, 720.0]));
+        // 1366 × 768 at 100 %: shorter, from the top.
+        assert_eq!(placement(work(1366.0, 720.0)), ([195.0, 0.0], [960.0, 680.0]));
+        // 1366 × 768 at 125 %: the minimum height.
+        assert_eq!(placement(work(1093.0, 576.0)).1, [960.0, 536.0]);
+        assert_eq!(placement(work(1000.0, 400.0)).1, [960.0, 520.0]);
+    }
 }
