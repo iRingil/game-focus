@@ -1,8 +1,8 @@
-//! The GameFocus emblem drawn in code, for sizes where the artwork (`assets/icon`) turns to mush: a reticle (a ring
+//! The GameFocus emblem drawn in code, for sizes where a picture of the artwork turns to mush: a reticle (a ring
 //! broken by four ticks) around a gamepad.
 //!
-//! Used at run time for the window and the tray (in the state's color), and by `build.rs` for the small images of the
-//! exe's `.ico`; so it needs nothing but std.
+//! Used for the window and the tray (in the state's color and the taskbar's theme); the exe's own icon is
+//! `assets/icon.ico`.
 
 /// The artwork's colors: its lime reticle, its blue gamepad, its light buttons.
 pub(crate) const BRAND: Palette =
@@ -12,7 +12,7 @@ pub(crate) const BRAND: Palette =
 const SUPERSAMPLING: u32 = 4;
 
 /// How much the shapes (measured on the artwork, which has wide margins) are enlarged to fill the icon as other icons
-/// do: the ticks then end at 0.49 of the side from the center, as in the cropped artwork (`assets/icon`).
+/// do: the ticks then end at 0.49 of the side from the center, as in the app's icon (`assets/icon.ico`).
 const GROWTH: f32 = 1.14;
 
 /// The shapes, in fractions of the icon's side, measured from the center (y down).

@@ -22,15 +22,6 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 
-:: The icon build.rs wrote for the exe, for the installer: the newest one among the build script's outputs.
-set "ICON="
-for /f "usebackq delims=" %%i in (`powershell -NoProfile -Command "(Get-ChildItem 'target\release\build' -Recurse -Filter GameFocus.ico | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName"`) do set "ICON=%%i"
-if not defined ICON (
-    echo ERROR: the icon of the build was not found.
-    exit /b 1
-)
-copy /y "%ICON%" "build\GameFocus.ico" >nul
-
 :: Inno Setup 7: from PATH, installed for all users or for the current user (CI runners).
 set "ISCC_EXE="
 for /f "delims=" %%i in ('where ISCC.exe 2^>nul') do if not defined ISCC_EXE set "ISCC_EXE=%%i"
