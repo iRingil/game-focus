@@ -186,6 +186,8 @@ pub(crate) enum LaunchOrigin {
     Autostart,
     /// The command line of the running process.
     Running,
+    /// Given by the user (a game's exe or launcher, with arguments).
+    User,
 }
 
 /// How to start an app again.
@@ -246,7 +248,7 @@ impl Launch {
         })
     }
 
-    /// The launch of an exe that is not running (a game chosen by its file): its autostart arguments if it has an
+    /// The launch of an exe that is not running (a background app chosen by its file): its autostart arguments if it has an
     /// entry, else none; its own folder as the directory; without administrator rights.
     pub(crate) fn of_file(exe: &Path, autostart: &[AutostartEntry]) -> Self {
         let entry: Option<&AutostartEntry> = AutostartEntry::find_for(autostart, exe);
@@ -261,15 +263,24 @@ impl Launch {
         }
     }
 
+    /// The launch the user gave: `program` with `arguments`, in the program's folder, with the user's normal rights.
+    pub(crate) fn given(program: &Path, arguments: &str) -> Self {
+        Self {
+            program: program.to_path_buf(),
+            arguments: arguments.trim().to_owned(),
+            directory: program.parent().map(Path::to_path_buf),
+            origin: LaunchOrigin::User,
+            elevated: false,
+        }
+    }
+
     /// Starts the app: with administrator rights (GameFocus's own) when it ran with them, else with the rights of the
     /// signed-in user's desktop (Explorer's). Nothing of GameFocus is inherited: no handles, no console.
-    ///
-    /// Returns the started process's id.
     ///
     /// # Errors
     ///
     /// Fails when Windows refuses to start the process, or the desktop's rights cannot be had.
-    pub(crate) fn start(&self) -> Result<u32, StartError> {
+    pub(crate) fn start(&self) -> Result<(), StartError> {
         let program: HSTRING = HSTRING::from(self.program.as_os_str());
         let mut line: Vec<u16> = format!("\"{}\" {}", self.program.display(), self.arguments)
             .trim_end()
@@ -325,7 +336,7 @@ impl Launch {
         }
         // SAFETY: the handles were just returned to us and are owned only here; dropping closes them.
         drop(unsafe { (Owned::new(started.hProcess), Owned::new(started.hThread)) });
-        Ok(started.dwProcessId)
+        Ok(())
     }
 }
 
@@ -511,7 +522,7 @@ mod tests {
             let outcome: Result<CloseOutcome, ProcessError> = close(group, GRACE);
             println!("   close: {outcome:?} after {:.1} s", started.elapsed().as_secs_f32());
             thread::sleep(Duration::from_secs(1));
-            let restarted: Result<u32, StartError> = launch.and_then(|launch: Launch| launch.start());
+            let restarted: Result<(), StartError> = launch.and_then(|launch: Launch| launch.start());
             println!("   start: {:?}", restarted.map_err(|error: StartError| error.to_string()));
             thread::sleep(SETTLE);
             let groups: Vec<ExeGroup> = ExeGroup::running_in_own_session().expect("process list");

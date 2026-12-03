@@ -85,6 +85,16 @@ impl NewApp {
         Ok(Self { kind, name: display_name(&group.exe_path), exe_path: group.exe_path.clone(), launch })
     }
 
+    /// A game the user described: its exe `exe` (what is watched: background apps close when it starts) and how Play
+    /// starts it: through `launcher` (exe, arguments) when it has one, else `exe` with `arguments`.
+    pub(crate) fn game(exe: &Path, arguments: &str, launcher: Option<(&Path, &str)>) -> Self {
+        let launch: Launch = match launcher {
+            Some((program, arguments)) => Launch::given(program, arguments),
+            None => Launch::given(exe, arguments),
+        };
+        Self { kind: AppKind::Game, name: display_name(exe), exe_path: exe.to_path_buf(), launch }
+    }
+
     /// An app taken from its exe file (not running).
     pub(crate) fn from_file(kind: AppKind, exe: &Path, autostart: &[AutostartEntry]) -> Self {
         Self { kind, name: display_name(exe), exe_path: exe.to_path_buf(), launch: Launch::of_file(exe, autostart) }

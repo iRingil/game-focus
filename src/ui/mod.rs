@@ -5,6 +5,7 @@
 //! also keeps the tray icon up to date, even while the window is hidden.
 
 pub(crate) mod art;
+mod game_form;
 pub(crate) mod glyphs;
 mod lists;
 mod picker;
@@ -35,6 +36,7 @@ use crate::system::icons::exe_icon;
 use crate::system::menu_theme;
 use crate::system::sign_in::SignInTask;
 use crate::system::taskbar::TaskbarTheme;
+use crate::ui::game_form::GameForm;
 use crate::ui::tray::{Tray, TrayCommand, TrayLook};
 
 /// How often the window redraws while it counts down or works, even without input.
@@ -96,8 +98,10 @@ pub(crate) struct GameFocusApp {
     emblem: TextureHandle,
     /// The row under the pointer at the last frame.
     hovered: Option<RowKey>,
-    /// A Browse button was clicked: the list whose exe file dialog opens after this frame's drawing.
-    browse_for: Option<AppKind>,
+    /// A Browse button was clicked: what the exe file dialog opening after this frame's drawing is for.
+    browse_for: Option<Browse>,
+    /// The dialog adding a game, while open.
+    game_form: Option<GameForm>,
     /// The taskbar's theme, which the tray icon's colors follow.
     taskbar: TaskbarTheme,
     /// The app being renamed and its name as edited so far.
@@ -110,6 +114,17 @@ pub(crate) struct GameFocusApp {
     menus_dark: Option<bool>,
     /// Changes of the taskbar's theme, sent by its watching thread.
     taskbar_changes: Receiver<TaskbarTheme>,
+}
+
+/// What an exe file dialog chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Browse {
+    /// A background app, added at once.
+    Background,
+    /// A game's exe, for the game dialog (opening it).
+    Game,
+    /// A game's launcher, for the game dialog.
+    Launcher,
 }
 
 /// Whether the window is shown, set where it is hidden (to the tray) or shown again; shared with the threads that
@@ -194,6 +209,7 @@ impl GameFocusApp {
             emblem: ctx.load_texture("emblem", emblem, egui::TextureOptions::LINEAR),
             hovered: None,
             browse_for: None,
+            game_form: None,
             taskbar: TaskbarTheme::current(),
             renaming: None,
             visibility: parts.visibility,
@@ -491,9 +507,10 @@ impl eframe::App for GameFocusApp {
         });
         let ctx: egui::Context = ui.ctx().clone();
         self.picker_dialog(&ctx);
+        self.game_form_dialog(&ctx);
         self.settings_dialog(&ctx);
-        if let Some(kind) = self.browse_for.take() {
-            self.choose_file(kind, frame);
+        if let Some(target) = self.browse_for.take() {
+            self.browse(target, frame);
         }
     }
 
