@@ -37,8 +37,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 UsedUserAreasWarning=no
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
-; The icon build.rs made for the exe (build.cmd copies it from the build).
-SetupIconFile=..\..\build\GameFocus.ico
+SetupIconFile=..\..\assets\icon.ico
 LicenseFile=..\..\LICENSE.md
 OutputDir=..\..\build
 OutputBaseFilename=GameFocus-{#AppVersion}-setup
