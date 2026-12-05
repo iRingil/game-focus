@@ -13,6 +13,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::Owned;
 
+use crate::i18n::{Language, Text};
 use crate::system::process::{ProcessEntry, ProcessError};
 
 /// The size `SetSystemFileCacheSize` takes, as both limits, to flush the file cache.
@@ -36,6 +37,17 @@ pub(crate) enum MemoryError {
     /// GameFocus's token does not hold the privilege the call needs.
     #[error("the privilege to change the file cache is not held")]
     PrivilegeNotHeld,
+}
+
+impl MemoryError {
+    /// Why it failed, for the user in `language`: Windows' own text (in the language of Windows), or GameFocus's.
+    pub(crate) fn reason(&self, language: Language) -> String {
+        match self {
+            Self::Processes(error) => error.reason(),
+            Self::Win32 { source, .. } => source.to_string(),
+            Self::PrivilegeNotHeld => language.text(Text::ReasonPrivilegeNotHeld).to_owned(),
+        }
+    }
 }
 
 /// What emptying the working sets did.

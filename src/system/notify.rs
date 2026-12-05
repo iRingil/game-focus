@@ -1,9 +1,11 @@
-//! Windows notifications (toasts). An unpackaged app registers its AppUserModelID under the current user's
+//! Windows notifications (toasts), and the message box for failures at start. An unpackaged app registers its AppUserModelID under the current user's
 //! `Software\Classes\AppUserModelId`, or Windows shows its toasts under another program's name.
 
 use std::thread;
 
 use tauri_winrt_notification::{Sound, Toast};
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+use windows::core::HSTRING;
 
 use crate::APP_NAME;
 
@@ -49,4 +51,11 @@ impl Notifier {
             log::warn!("cannot start the notification thread: {error}");
         }
     }
+}
+
+/// Shows `text` in a Windows message box with an error icon and waits until it is closed: for failures that stop
+/// GameFocus before its window opens.
+pub(crate) fn error_box(text: &str) {
+    // SAFETY: the strings live across the call; no owner window.
+    unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP_NAME), MB_OK | MB_ICONERROR) };
 }

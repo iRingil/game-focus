@@ -14,6 +14,8 @@ use windows::Win32::System::Services::{
 };
 use windows::core::{Owned, w};
 
+use crate::i18n::{Language, Text};
+
 /// Where Settings keeps the pause.
 const UX_SETTINGS: &str = r"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings";
 
@@ -80,6 +82,16 @@ pub(crate) enum UpdatesError {
     /// The service did not stop in time.
     #[error("the Update Orchestrator service did not stop")]
     NotStopped,
+}
+
+impl UpdatesError {
+    /// Why it failed, for the user in `language`: Windows' own text (in the language of Windows), or GameFocus's.
+    pub(crate) fn reason(&self, language: Language) -> String {
+        match self {
+            Self::Registry(source) | Self::Win32 { source, .. } => source.to_string(),
+            Self::NotStopped => language.text(Text::ReasonServiceNotStopped).to_owned(),
+        }
+    }
 }
 
 /// Why updates are left alone.

@@ -516,7 +516,10 @@ impl Worker {
                 let freed: u64 = before.zip(after).map_or(0, |(before, after)| before.saturating_sub(after));
                 self.tell(EventKind::MemoryFreed(freed));
             }
-            Err(error) => self.tell(EventKind::Problem(Text::ProblemFreeMemory, vec![error.to_string()])),
+            Err(error) => {
+                log::warn!("memory not freed: {error}");
+                self.tell(EventKind::Problem(Text::ProblemFreeMemory, vec![error.reason(self.language)]));
+            }
         }
     }
 
@@ -574,7 +577,8 @@ impl Worker {
 
     /// Tells a failure to pause or resume Windows Update with the text `text`.
     fn tell_updates_problem(&self, text: Text, error: &UpdatesError) {
-        self.tell(EventKind::Problem(text, vec![error.to_string()]));
+        log::warn!("Windows Update: {error}");
+        self.tell(EventKind::Problem(text, vec![error.reason(self.language)]));
     }
 
     /// The running processes of the games of the list and of their launchers.

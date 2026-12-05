@@ -1,7 +1,8 @@
-//! Windows itself: processes and how they were started, closing and starting apps, autostart entries, icons,
-//! notifications, the log, freeing memory and pausing updates for a game, opening a file, the sign-in task, the single
-//! instance, the screen's work area, the taskbar's and the menus' theme, the window's minimum size, UTF-16 text.
+//! Windows itself: the accounts, processes and how they were started, closing and starting apps, autostart entries,
+//! icons, notifications, the log, freeing memory and pausing updates for a game, opening a file, the sign-in task, the
+//! single instance, the screen's work area, the taskbar's and the menus' theme, the window's minimum size, UTF-16 text.
 
+pub(crate) mod account;
 pub(crate) mod autostart;
 pub(crate) mod com;
 pub(crate) mod control;

@@ -204,6 +204,14 @@ pub(crate) enum Text {
     ProblemPauseUpdates,
     /// Status bar: resuming Windows Update failed; {0} why.
     ProblemResumeUpdates,
+    /// Reason: the Update Orchestrator service did not stop to be restarted.
+    ReasonServiceNotStopped,
+    /// Reason: GameFocus does not hold the privilege to flush the file cache.
+    ReasonPrivilegeNotHeld,
+    /// Message box: GameFocus could not start; {0} why, {1} the data folder with the log.
+    StartFailed,
+    /// Message box: GameFocus runs as another account than the one signed in; {0} that account, {1} the signed-in one.
+    OtherAccount,
     /// Problem: a list was not changed; {0} the reason.
     ProblemListNotChanged,
     /// Problem: starting with Windows was not turned on or off; {0} the reason.
@@ -406,8 +414,8 @@ impl Text {
             ),
             Self::ByLauncher => ("Starts through a launcher", "Запускается через лаунчер"),
             Self::ByLauncherInfo => (
-                "For games that must start through their launcher (sign-in, server connection). Play starts the                  launcher; background apps close only when the game itself starts.",
-                "Для игр, которые нужно запускать через лаунчер (вход, подключение к серверу). «Играть» запускает                  лаунчер; фоновые программы закрываются, только когда запустится сама игра.",
+                "For games that must start through their launcher (sign-in, server connection). Play starts the launcher; background apps close only when the game itself starts.",
+                "Для игр, которые нужно запускать через лаунчер (вход, подключение к серверу). «Играть» запускает лаунчер; фоновые программы закрываются, только когда запустится сама игра.",
             ),
             Self::LauncherExe => ("Launcher", "Лаунчер"),
             Self::LauncherExeInfo => {
@@ -423,8 +431,8 @@ impl Text {
             Self::GameListed => ("This game is in the list already.", "Эта игра уже в списке."),
             Self::RunAsAdmin => ("Run as administrator", "Запускать от администратора"),
             Self::RunAsAdminInfo => (
-                "For a game or launcher that needs administrator rights. Play starts it (the launcher, if set) with them,                  without asking: GameFocus has them already.",
-                "Для игры или лаунчера, которым нужны права администратора. «Играть» запустит их (лаунчер, если он                  указан) с этими правами без запроса: у GameFocus они уже есть.",
+                "For a game or launcher that needs administrator rights. Play starts it (the launcher, if set) with them, without asking: GameFocus has them already.",
+                "Для игры или лаунчера, которым нужны права администратора. «Играть» запустит их (лаунчер, если он указан) с этими правами без запроса: у GameFocus они уже есть.",
             ),
             Self::EventStarted => ("GameFocus started", "GameFocus запущена"),
             Self::EventGameRunning => ("Game running: {0}", "Игра запущена: {0}"),
@@ -468,6 +476,26 @@ impl Text {
             Self::ProblemResumeUpdates => {
                 ("Windows Update not resumed: {0}", "Обновления Windows не возобновлены: {0}")
             }
+            Self::ReasonServiceNotStopped => (
+                "the Update Orchestrator service did not stop to be restarted",
+                "служба «Update Orchestrator» не остановилась для перезапуска",
+            ),
+            Self::ReasonPrivilegeNotHeld => (
+                "Windows did not give GameFocus the right to flush the file cache",
+                "Windows не дала GameFocus права сбросить файловый кэш",
+            ),
+            Self::StartFailed => (
+                "GameFocus could not start: {0}\n\nThe log is in {1}",
+                "GameFocus не удалось запустить: {0}\n\nЖурнал — в папке {1}",
+            ),
+            Self::OtherAccount => (
+                "GameFocus was started with the rights of the account {0}, while {1} is signed in to Windows. It \
+                 works only for the account signed in, and that account must be an administrator.\n\nSign in to \
+                 Windows with an administrator account and start GameFocus there.",
+                "GameFocus запущена с правами учётной записи {0}, а в Windows вошла {1}. Она работает только для \
+                 вошедшей учётной записи, и эта запись должна быть администратором.\n\nВойдите в Windows под \
+                 учётной записью администратора и запустите GameFocus в ней.",
+            ),
             Self::ProblemListNotChanged => ("The list was not changed: {0}", "Список не изменён: {0}"),
             Self::ProblemStartWithWindows => {
                 ("Start with Windows not changed: {0}", "Запуск вместе с Windows не изменён: {0}")
@@ -603,7 +631,9 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 30] = [
+        let texts: [Text; 32] = [
+            Text::StartFailed,
+            Text::OtherAccount,
             Text::EventMemoryFreed,
             Text::ProblemFreeMemory,
             Text::ProblemPauseUpdates,
@@ -643,6 +673,16 @@ mod tests {
                     "{text:?} {place}"
                 );
             }
+        }
+    }
+
+    /// No text has two spaces in a row: a long text broken over lines without `\` keeps the next line's indent. Read
+    /// from this file, as `Text` doesn't list its variants; past the indent no line of it has two spaces in a row.
+    #[test]
+    fn no_double_spaces() {
+        let double: String = " ".repeat(2);
+        for (number, line) in include_str!("i18n.rs").lines().enumerate() {
+            assert!(!line.trim_start().contains(&double), "i18n.rs:{}: {line}", number.saturating_add(1));
         }
     }
 

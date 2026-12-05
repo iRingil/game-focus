@@ -58,6 +58,10 @@ const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 /// Size of app icons as read from the exe, in pixels.
 const ICON_PIXELS: u32 = 32;
 
+/// How long a moved or resized window waits before its place is stored (at most one write per this time while it
+/// is dragged).
+const WINDOW_SAVE_DELAY: Duration = Duration::from_secs(1);
+
 /// Size of app icons in the lists, in points.
 const ICON_SIZE: f32 = 20.0;
 
@@ -126,8 +130,12 @@ pub(crate) struct GameFocusApp {
     removing: Option<AppId>,
     /// Whether the window is shown.
     visibility: Visibility,
-    /// Where the window is (its normal place while shown, and whether it is maximized), stored when GameFocus quits.
+    /// Where the window is (its normal place while shown, and whether it is maximized).
     window_place: Option<WindowPlace>,
+    /// The window's place and whether it is hidden, as last stored; `None` before the first store.
+    saved_window: Option<(Option<WindowPlace>, bool)>,
+    /// When the window's place first differed from the stored one, while that change waits to be stored.
+    window_moved_at: Option<Instant>,
     /// Whether the worker was last told to measure memory.
     measuring: bool,
     /// Whether the native menus (the tray's) were last made dark; `None` before the first frame.
@@ -247,6 +255,8 @@ impl GameFocusApp {
             removing: None,
             visibility: parts.visibility,
             window_place: parts.window_place,
+            saved_window: None,
+            window_moved_at: None,
             measuring: true,
             menus_dark: None,
             taskbar_changes,
@@ -477,6 +487,47 @@ impl GameFocusApp {
     }
 }
 
+impl GameFocusApp {
+    /// Stores the window's place and whether it is hidden as they change, not only at quit: signing out or shutting
+    /// down ends GameFocus without [`eframe::App::on_exit`] (winit doesn't handle `WM_ENDSESSION`). Hiding and showing
+    /// are stored at once; a new place once it has waited [`WINDOW_SAVE_DELAY`].
+    fn save_window(&mut self, ctx: &egui::Context) {
+        let hidden: bool = !self.visibility.is_shown();
+        let Some((saved_place, saved_hidden)) = self.saved_window else {
+            self.store_window(self.window_place, hidden);
+            return;
+        };
+        if hidden != saved_hidden {
+            self.store_window(self.window_place, hidden);
+            return;
+        }
+        if self.window_place == saved_place {
+            self.window_moved_at = None;
+            return;
+        }
+        let waited: Duration = self.window_moved_at.get_or_insert_with(Instant::now).elapsed();
+        if waited >= WINDOW_SAVE_DELAY {
+            self.store_window(self.window_place, hidden);
+        } else {
+            ctx.request_repaint_after(WINDOW_SAVE_DELAY.saturating_sub(waited));
+        }
+    }
+
+    /// Stores the window's `place` (when known) and whether it is `hidden`; a failure is logged.
+    fn store_window(&mut self, place: Option<WindowPlace>, hidden: bool) {
+        self.saved_window = Some((place, hidden));
+        self.window_moved_at = None;
+        if let Some(place) = &place
+            && let Err(error) = self.store.save_window_place(place)
+        {
+            log::warn!("cannot save the window's place: {error}");
+        }
+        if let Err(error) = self.store.save_window_hidden(hidden) {
+            log::warn!("cannot save the window's state: {error}");
+        }
+    }
+}
+
 /// Holds the window of `frame` to its minimum size however it is resized; a failure is logged.
 fn keep_min_size(frame: &eframe::Frame) {
     use eframe::wgpu::rwh::{HasWindowHandle, RawWindowHandle, WindowHandle};
@@ -586,6 +637,7 @@ impl eframe::App for GameFocusApp {
             menu_theme::set_dark(dark);
         }
         self.track_window(ctx);
+        self.save_window(ctx);
         // Memory is measured while the window is shown and not minimized.
         let minimized: bool = ctx.input(|input: &egui::InputState| input.viewport().minimized.unwrap_or(false));
         let measure: bool = self.visibility.is_shown() && !minimized;
@@ -659,13 +711,6 @@ impl eframe::App for GameFocusApp {
 
     fn on_exit(&mut self) {
         self.engine.stop();
-        if let Some(place) = &self.window_place
-            && let Err(error) = self.store.save_window_place(place)
-        {
-            log::warn!("cannot save the window's place: {error}");
-        }
-        if let Err(error) = self.store.save_window_hidden(!self.visibility.is_shown()) {
-            log::warn!("cannot save the window's state: {error}");
-        }
+        self.store_window(self.window_place, !self.visibility.is_shown());
     }
 }

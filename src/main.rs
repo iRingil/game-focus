@@ -10,7 +10,8 @@ mod i18n;
 mod system;
 mod ui;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,8 +20,10 @@ use eframe::egui;
 
 use crate::engine::store::{Settings, Store, WindowPlace};
 use crate::engine::{Engine, EngineSetup, apps};
+use crate::i18n::{Language, Text, fill};
+use crate::system::account::{self, Account};
 use crate::system::single_instance::{Claim, FirstInstance};
-use crate::system::{log_file, screen, sign_in};
+use crate::system::{log_file, notify, screen, sign_in};
 use crate::ui::{AppParts, GameFocusApp, Visibility};
 use crate::ui::{art, tray};
 
@@ -76,8 +79,43 @@ fn renderer_options() -> eframe::egui_wgpu::WgpuConfiguration {
     }
 }
 
-/// Program entry point.
-fn main() -> anyhow::Result<()> {
+/// Program entry point: runs GameFocus; a failure that stops it is logged and shown in a message box, as a program
+/// without a console has nowhere else to tell it.
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            log::error!("GameFocus could not start: {error:#}");
+            let folder: String = Store::default_path()
+                .ok()
+                .and_then(|path: PathBuf| path.parent().map(Path::to_path_buf))
+                .map_or_else(String::new, |folder: PathBuf| folder.display().to_string());
+            let text: &str = Language::of_system().text(Text::StartFailed);
+            notify::error_box(&fill(text, &[&format!("{error:#}"), &folder]));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The account GameFocus runs as, and the one signed in to Windows, when they differ (the UAC prompt was answered
+/// with another administrator's password); `None` when they match or can't be told.
+fn other_account() -> Option<(Account, Account)> {
+    let own: Account = account::own()
+        .inspect_err(|error: &windows::core::Error| log::warn!("cannot read the own account: {error}"))
+        .ok()?;
+    let signed_in: Account = account::signed_in()
+        .inspect_err(|error: &windows::core::Error| log::warn!("cannot read the signed-in account: {error}"))
+        .ok()
+        .flatten()?;
+    (!own.same(&signed_in)).then_some((own, signed_in))
+}
+
+/// Runs GameFocus until it quits.
+///
+/// # Errors
+///
+/// Fails when the data folder, the database or the window can't be set up, or the worker can't start.
+fn run() -> anyhow::Result<()> {
     // 0. One GameFocus per session: a second start shows the running window instead, and leaves its log alone.
     let claim: windows::core::Result<Claim> = Claim::take();
     if matches!(claim, Ok(Claim::Other)) {
@@ -86,6 +124,14 @@ fn main() -> anyhow::Result<()> {
     // 1. The data folder (settings, log) and the log, before anything that may go wrong.
     let store_path: PathBuf = Store::default_path()?;
     let log_path: Option<PathBuf> = store_path.parent().and_then(log_file::start);
+    // GameFocus serves the account signed in: with another one's rights it would keep that one's lists and sign-in
+    // task, and start the player's apps as that account.
+    if let Some((own, signed_in)) = other_account() {
+        log::error!("started as {own} while {signed_in} is signed in: quitting");
+        let text: &str = Language::of_system().text(Text::OtherAccount);
+        notify::error_box(&fill(text, &[&own.to_string(), &signed_in.to_string()]));
+        return Ok(());
+    }
     load_dlls_from_system32();
     let in_tray: bool = std::env::args().skip(1).any(|arg: String| arg == sign_in::TRAY_OPTION);
     let first: Option<FirstInstance> = match claim {
@@ -167,9 +213,10 @@ fn main() -> anyhow::Result<()> {
             if let Some(tray) = &tray {
                 tray.set_mode(settings.mode);
             }
-            // 6. Ctrl+C, Ctrl+Break, a closed console, logoff and shutdown, and the installer replacing the program,
-            // quit as the tray's Exit does: the worker stops and the process exits
-            // normally. Apps closed for a game stay remembered and come back at the next start.
+            // 6. Ctrl+C, Ctrl+Break and a closed console (debug builds) quit as the tray's Exit does: the worker stops
+            // and the process exits normally. Signing out and shutting down end the process without that; the window's
+            // place is stored as it changes, and apps closed for a game stay remembered and come back at the next
+            // start.
             let quit: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
             let quit_now = |quit: &Arc<AtomicBool>, ctx: &egui::Context| {
                 let quit: Arc<AtomicBool> = Arc::clone(quit);
