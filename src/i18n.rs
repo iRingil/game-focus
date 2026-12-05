@@ -170,7 +170,7 @@ pub(crate) enum Text {
     EventAppsClosed,
     /// Event: {0} apps started.
     EventAppsStarted,
-    /// Status bar: memory was freed for a game; {0} how much less is in use.
+    /// Status bar: memory was freed for games; {0} how much less is in use.
     EventMemoryFreed,
     /// Event: {0} the apps not closed.
     EventNotClosed,
@@ -192,7 +192,7 @@ pub(crate) enum Text {
     Remove,
     /// Problem: the settings were not saved; {0} the reason.
     ProblemSettingsNotSaved,
-    /// Status bar: freeing memory for a game failed; {0} why.
+    /// Status bar: freeing memory for games failed; {0} why.
     ProblemFreeMemory,
     /// Problem: a list was not changed; {0} the reason.
     ProblemListNotChanged,
@@ -256,7 +256,7 @@ pub(crate) enum Text {
     TabAppearance,
     /// Settings tab: what GameFocus does around a game besides closing apps.
     TabAdvanced,
-    /// Setting: free memory for a game when it starts.
+    /// Setting: free memory for games (a game starts in Auto mode, Close all in Manual mode).
     FreeMemory,
     /// Info of the memory setting.
     FreeMemoryInfo,
@@ -418,7 +418,7 @@ impl Text {
             Self::EventLaunched => ("Starting {0}", "Запускаю {0}"),
             Self::EventAppsClosed => ("Closed {0} apps, freed {1}", "Закрыто программ: {0}, освобождено {1}"),
             Self::EventAppsStarted => ("Started {0} apps", "Запущено программ: {0}"),
-            Self::EventMemoryFreed => ("Memory freed for the game: {0}", "Память освобождена для игры: {0}"),
+            Self::EventMemoryFreed => ("Memory freed: {0}", "Память освобождена: {0}"),
             Self::EventNotClosed => ("Could not close: {0}", "Не удалось закрыть: {0}"),
             Self::EventMissing => ("Could not start {0}: {1} is not there", "Не удалось запустить {0}: нет {1}"),
             Self::EventRefused => ("Could not start {0}: {1}", "Не удалось запустить {0}: {1}"),
@@ -470,10 +470,10 @@ impl Text {
             Self::TabGeneral => ("General", "Общие"),
             Self::TabAppearance => ("Appearance", "Оформление"),
             Self::TabAdvanced => ("Advanced", "Дополнительно"),
-            Self::FreeMemory => ("Free memory when a game starts", "Освобождать память при запуске игры"),
+            Self::FreeMemory => ("Free memory for games", "Освобождать память для игр"),
             Self::FreeMemoryInfo => (
-                "Auto mode. When a game starts, GameFocus moves the memory of all other programs out of RAM (the game and its launcher are left alone) and flushes the file cache of Windows. The programs load back what they use.",
-                "Режим «Авто». Когда запускается игра, GameFocus выгружает из оперативной памяти память всех остальных программ (игру и её лаунчер не трогает) и сбрасывает файловый кэш Windows. Программы подгружают обратно то, чем пользуются.",
+                "When a game starts in Auto mode, and on Close all in Manual mode, GameFocus moves the memory of all other programs out of RAM (games of the list and their launchers are left alone) and flushes the file cache of Windows. The programs load back what they use.",
+                "Когда запускается игра в режиме «Авто» и по кнопке «Закрыть все» в режиме «Ручной», GameFocus выгружает из оперативной памяти память всех остальных программ (игры из списка и их лаунчеры не трогает) и сбрасывает файловый кэш Windows. Программы подгружают обратно то, чем пользуются.",
             ),
             Self::AboutSummary => (
                 "Closes the background apps you choose while a game runs, and starts them again after it, the way they ran.",

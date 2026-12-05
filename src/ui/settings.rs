@@ -31,7 +31,7 @@ pub(super) enum SettingsTab {
     General,
     /// The language and the theme.
     Appearance,
-    /// What GameFocus does around a game besides closing apps: freeing memory.
+    /// What GameFocus does for games besides closing apps: freeing memory.
     Advanced,
     /// About GameFocus.
     About,
@@ -193,7 +193,7 @@ impl GameFocusApp {
         });
     }
 
-    /// Advanced: freeing memory for a game.
+    /// Advanced: freeing memory for games.
     fn advanced_tab(&mut self, ui: &mut Ui) {
         self.setting_row(ui, Text::FreeMemory, Text::FreeMemoryInfo, |app: &mut Self, ui: &mut Ui| {
             let mut on: bool = app.settings.free_memory;

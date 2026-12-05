@@ -323,7 +323,10 @@ impl Worker {
             Command::Language(language) => self.language = language,
             Command::UpdateChecks(on) => self.check_updates = on,
             Command::FreeMemory(on) => self.free_memory = on,
-            Command::CloseAll => self.close_apps(),
+            Command::CloseAll => {
+                self.close_apps();
+                self.free_memory();
+            }
             Command::StartAll => self.start_all(),
             Command::Play(id) => self.play(id),
             Command::Measure(measure) => {
@@ -364,17 +367,17 @@ impl Worker {
         }
         let step: Option<Step> =
             self.watcher.as_mut().and_then(|watcher: &mut Watcher| watcher.update(game, Instant::now()));
-        match (step, game) {
-            (Some(Step::CloseApps), Some(game)) => {
+        match step {
+            Some(Step::CloseApps) => {
                 self.close_apps();
-                self.free_memory_for(game);
+                self.free_memory();
             }
-            (Some(Step::GameAgain), Some(game)) => {
-                self.free_memory_for(game);
+            Some(Step::GameAgain) => {
+                self.free_memory();
                 self.report(running, None);
             }
-            (Some(Step::RestoreApps), _) => self.restore_apps(),
-            (Some(Step::CloseApps | Step::GameAgain), None) | (None, _) => self.report(running, None),
+            Some(Step::RestoreApps) => self.restore_apps(),
+            None => self.report(running, None),
         }
     }
 
@@ -481,13 +484,13 @@ impl Worker {
         self.report_after_action();
     }
 
-    /// Frees memory for the game `game` when the setting is on: empties the working sets of all other processes (the
-    /// game's and its launcher's spared) and flushes the file cache, then tells how much less memory is in use.
-    fn free_memory_for(&mut self, game: AppId) {
+    /// Frees memory for games when the setting is on: empties the working sets of all processes but the games of the
+    /// list and their launchers, flushes the file cache, then tells how much less memory is in use.
+    fn free_memory(&mut self) {
         if !self.free_memory {
             return;
         }
-        let spared: Vec<u32> = self.game_pids(game);
+        let spared: Vec<u32> = self.game_pids();
         let before: Option<u64> = MemoryUse::now().ok().map(|memory: MemoryUse| memory.used);
         let emptied: Result<Emptied, MemoryError> = memory::empty_working_sets(&spared);
         let flushed: Result<(), MemoryError> = memory::flush_file_cache();
@@ -502,13 +505,15 @@ impl Worker {
         }
     }
 
-    /// The processes of the game `game` and of its launcher (when it has one).
-    fn game_pids(&mut self, game: AppId) -> Vec<u32> {
-        let Some(app) = self.apps.iter().find(|app: &&App| app.id == game).cloned() else { return Vec::new() };
+    /// The running processes of the games of the list and of their launchers.
+    fn game_pids(&mut self) -> Vec<u32> {
         let groups: Vec<ExeGroup> = self.running_groups();
-        let mut exes: Vec<PathBuf> = vec![app.exe_path.clone()];
-        if app.launch.origin == LaunchOrigin::User && app.launch.program != app.exe_path {
-            exes.push(app.launch.program.clone());
+        let mut exes: Vec<PathBuf> = Vec::new();
+        for game in self.apps.iter().filter(|app: &&App| app.kind == AppKind::Game) {
+            exes.push(game.exe_path.clone());
+            if game.launch.origin == LaunchOrigin::User && game.launch.program != game.exe_path {
+                exes.push(game.launch.program.clone());
+            }
         }
         let mut pids: Vec<u32> = Vec::new();
         for exe in &exes {

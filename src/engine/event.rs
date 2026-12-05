@@ -64,7 +64,7 @@ pub(crate) enum EventKind {
         /// The memory they held.
         freed: u64,
     },
-    /// Memory was freed for a game: how much less is in use right after, in bytes.
+    /// Memory was freed for games: how much less is in use right after, in bytes.
     MemoryFreed(u64),
     /// Background apps were started: how many.
     AppsStarted(usize),
