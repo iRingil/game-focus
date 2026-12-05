@@ -202,6 +202,50 @@ pub(crate) fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// A segmented switch over `options` (each a value and its label) bound to `value`: the chosen segment stands up from
+/// a well as a raised plate. Each segment is at least `min_width` wide; returns the segments' responses in order.
+pub(crate) fn segmented<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    value: &mut T,
+    options: &[(T, &str)],
+    min_width: f32,
+) -> Vec<Response> {
+    let palette: &theme::Palette = theme::palette(ui.ctx());
+    let (well, line, raised, text, muted): (Color32, Color32, Color32, Color32, Color32) =
+        (palette.well, palette.line, palette.raised, palette.text, palette.muted);
+    let mut responses: Vec<Response> = Vec::with_capacity(options.len());
+    egui::Frame::new()
+        .fill(well)
+        .stroke(Stroke::new(1.0, line))
+        .corner_radius(CornerRadius::same(9))
+        .inner_margin(egui::Margin::same(3))
+        .show(ui, |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for &(option, label) in options {
+                let selected: bool = *value == option;
+                let caption: egui::RichText = if selected {
+                    egui::RichText::new(label).font(theme::strong(14.5)).color(text)
+                } else {
+                    egui::RichText::new(label).color(muted)
+                };
+                let (fill, rim): (Color32, Stroke) =
+                    if selected { (raised, Stroke::new(1.0, line)) } else { (Color32::TRANSPARENT, Stroke::NONE) };
+                let button: egui::Button<'_> = egui::Button::new(caption)
+                    .fill(fill)
+                    .stroke(rim)
+                    .corner_radius(CornerRadius::same(theme::RADIUS))
+                    .min_size(Vec2::new(min_width, 28.0))
+                    .selected(selected);
+                let response: Response = ui.add(button);
+                if response.clicked() {
+                    *value = option;
+                }
+                responses.push(response);
+            }
+        });
+    responses
+}
+
 /// Paints `text` centered in `rect` (used for the initials of apps without an icon).
 pub(crate) fn centered_text(painter: &egui::Painter, rect: Rect, text: String, font: egui::FontId, color: Color32) {
     painter.text(rect.center(), Align2::CENTER_CENTER, text, font, color);

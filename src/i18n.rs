@@ -244,8 +244,12 @@ pub(crate) enum Text {
     CheckUpdates,
     /// Info mark of the update setting.
     CheckUpdatesInfo,
-    /// Button and dialog title: about GameFocus.
+    /// Settings tab, and its title: about GameFocus.
     About,
+    /// Settings tab: how GameFocus works.
+    TabGeneral,
+    /// Settings tab: the language and the theme.
+    TabAppearance,
     /// About: what GameFocus does.
     AboutSummary,
     /// About: {0} the version.
@@ -451,6 +455,8 @@ impl Text {
                 "Раз в день GameFocus спрашивает GitHub, вышла ли новая версия, и сообщает, если вышла. Больше ничего не отправляется.",
             ),
             Self::About => ("About", "О программе"),
+            Self::TabGeneral => ("General", "Общие"),
+            Self::TabAppearance => ("Appearance", "Оформление"),
             Self::AboutSummary => (
                 "Closes the background apps you choose while a game runs, and starts them again after it, the way they ran.",
                 "Закрывает выбранные фоновые программы, пока идёт игра, и запускает их снова после неё — так, как они были запущены.",

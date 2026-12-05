@@ -1,21 +1,18 @@
-//! The dialog about GameFocus: the emblem, the name and version with the update check, what GameFocus does, its
+//! The About tab of the settings: the emblem, the name and version with the update check, what GameFocus does, its
 //! links, where its data lives and its license.
 
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, RichText, TextureHandle, Ui, Vec2};
 
-use super::{GameFocusApp, dialog_close_button, dialog_frame};
+use super::GameFocusApp;
 use crate::APP_NAME;
 use crate::engine::update::{Check, Outcome, REPOSITORY, UpdateError, VERSION};
 use crate::i18n::{Text, fill};
 use crate::system::shell;
 use crate::ui::{art, theme};
 
-/// Width of the About dialog, in points.
-const ABOUT_WIDTH: f32 = 620.0;
-
-/// Side of the emblem in the About dialog, in points.
+/// Side of the emblem in About, in points.
 const LOGO_SIZE: f32 = 72.0;
 
 /// Side of the emblem as drawn into its texture, in pixels.
@@ -61,7 +58,7 @@ fn third_party_notices() -> Option<PathBuf> {
     [beside_exe, built].into_iter().flatten().find(|path: &PathBuf| path.is_file())
 }
 
-/// The emblem of the About dialog, drawn into a texture.
+/// The emblem of About, drawn into a texture.
 pub(super) fn logo(ctx: &egui::Context) -> TextureHandle {
     let side: usize = LOGO_PIXELS as usize;
     let image: egui::ColorImage =
@@ -70,31 +67,16 @@ pub(super) fn logo(ctx: &egui::Context) -> TextureHandle {
 }
 
 impl GameFocusApp {
-    /// The dialog about GameFocus, while open.
-    pub(super) fn about_dialog(&mut self, ctx: &egui::Context) {
-        if !self.about_open {
-            return;
-        }
-        let width: f32 = ABOUT_WIDTH.min(ctx.content_rect().width() - 80.0);
-        let mut close: bool = false;
-        let response: egui::ModalResponse<()> = egui::Modal::new(egui::Id::unique("about"))
-            .frame(dialog_frame(theme::palette(ctx)))
-            .show(ctx, |ui: &mut Ui| {
-                ui.set_width(width);
-                ui.horizontal_top(|ui: &mut Ui| {
-                    let logo: &TextureHandle = self.about_logo.get_or_insert_with(|| logo(ui.ctx()));
-                    ui.add(egui::Image::from_texture((logo.id(), Vec2::splat(LOGO_SIZE))));
-                    ui.add_space(12.0);
-                    ui.vertical(|ui: &mut Ui| self.about_header(ui));
-                });
-                ui.add_space(16.0);
-                self.about_details(ui);
-                ui.add_space(14.0);
-                close = dialog_close_button(ui, self.text(Text::Close));
-            });
-        if close || response.should_close() {
-            self.about_open = false;
-        }
+    /// The About tab of the settings: the emblem beside the header, then the details.
+    pub(super) fn about_tab(&mut self, ui: &mut Ui) {
+        ui.horizontal_top(|ui: &mut Ui| {
+            let logo: &TextureHandle = self.about_logo.get_or_insert_with(|| logo(ui.ctx()));
+            ui.add(egui::Image::from_texture((logo.id(), Vec2::splat(LOGO_SIZE))));
+            ui.add_space(12.0);
+            ui.vertical(|ui: &mut Ui| self.about_header(ui));
+        });
+        ui.add_space(16.0);
+        self.about_details(ui);
     }
 
     /// The name, the version with the update check and its result, what GameFocus does, the site and the source.

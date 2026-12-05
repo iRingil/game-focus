@@ -90,9 +90,9 @@ pub(crate) struct GameFocusApp {
     picker: Option<Picker>,
     /// Whether the settings dialog is open.
     settings_open: bool,
-    /// Whether the About dialog is open.
-    about_open: bool,
-    /// The emblem of the About dialog, drawn when it first opens.
+    /// The tab the settings dialog shows.
+    settings_tab: settings::SettingsTab,
+    /// The emblem of About, drawn when it is first shown.
     about_logo: Option<TextureHandle>,
     /// The update check shown in About (asked there, or found by the worker's daily check).
     update: about::UpdateState,
@@ -228,7 +228,7 @@ impl GameFocusApp {
             starts_with_windows: SignInTask::exists(),
             picker: None,
             settings_open: false,
-            about_open: false,
+            settings_tab: settings::SettingsTab::default(),
             about_logo: None,
             update: about::UpdateState::default(),
             events: vec![Event::now(EventKind::Started)],
@@ -650,7 +650,6 @@ impl eframe::App for GameFocusApp {
         self.picker_dialog(&ctx);
         self.game_form_dialog(&ctx);
         self.settings_dialog(&ctx);
-        self.about_dialog(&ctx);
         self.remove_dialog(&ctx);
         if let Some(target) = self.browse_for.take() {
             self.browse(target, frame);

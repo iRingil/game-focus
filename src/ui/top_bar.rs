@@ -1,6 +1,6 @@
 //! The top bar: the emblem and name, the Auto/Manual switch, Close all / Start all and Settings.
 
-use eframe::egui::{self, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Stroke, Ui, Vec2};
+use eframe::egui::{self, Align, Layout, RichText, Ui, Vec2};
 
 use super::GameFocusApp;
 use crate::APP_NAME;
@@ -15,6 +15,9 @@ const TOP_BAR_HEIGHT: f32 = 40.0;
 
 /// Size of the brand emblem in the top bar, in points.
 const EMBLEM_SIZE: f32 = 26.0;
+
+/// Least width of a segment of the mode switch, in points.
+const MODE_SEGMENT_WIDTH: f32 = 92.0;
 
 impl GameFocusApp {
     /// The top bar: the brand, the mode switch; on the right the actions of Manual mode and the settings. Everything
@@ -61,38 +64,9 @@ impl GameFocusApp {
     /// The segmented Auto / Manual switch.
     fn mode_switch(&mut self, ui: &mut Ui) {
         let mut mode: Mode = self.settings.mode;
-        Frame::new()
-            .fill(theme::palette(ui.ctx()).well)
-            .stroke(Stroke::new(1.0, theme::palette(ui.ctx()).line))
-            .corner_radius(CornerRadius::same(9))
-            .inner_margin(Margin::same(3))
-            .show(ui, |ui: &mut Ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for (option, label) in [(Mode::Auto, Text::ModeAuto), (Mode::Manual, Text::ModeManual)] {
-                    let selected: bool = mode == option;
-                    let text: RichText = if selected {
-                        RichText::new(self.text(label)).font(theme::strong(14.5)).color(theme::palette(ui.ctx()).text)
-                    } else {
-                        RichText::new(self.text(label)).color(theme::palette(ui.ctx()).muted)
-                    };
-                    // The chosen segment stands up from the well: a raised plate with a rim.
-                    let palette: &theme::Palette = theme::palette(ui.ctx());
-                    let (fill, rim): (Color32, Stroke) = if selected {
-                        (palette.raised, Stroke::new(1.0, palette.line))
-                    } else {
-                        (Color32::TRANSPARENT, Stroke::NONE)
-                    };
-                    let button: egui::Button<'_> = egui::Button::new(text)
-                        .fill(fill)
-                        .stroke(rim)
-                        .corner_radius(CornerRadius::same(theme::RADIUS))
-                        .min_size(Vec2::new(92.0, 28.0))
-                        .selected(selected);
-                    if ui.add(button).clicked() {
-                        mode = option;
-                    }
-                }
-            });
+        let options: [(Mode, &str); 2] =
+            [(Mode::Auto, self.text(Text::ModeAuto)), (Mode::Manual, self.text(Text::ModeManual))];
+        glyphs::segmented(ui, &mut mode, &options, MODE_SEGMENT_WIDTH);
         self.set_mode(mode);
     }
 }
