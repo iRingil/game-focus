@@ -112,6 +112,8 @@ pub(crate) struct Settings {
     pub(crate) theme: ThemeChoice,
     /// Whether GitHub is asked once a day for a newer version.
     pub(crate) check_updates: bool,
+    /// Whether memory is freed for a game when it starts (Auto mode).
+    pub(crate) free_memory: bool,
 }
 
 /// Where and how big the window was, in logical points: its normal (not maximized) place, and whether it was
@@ -344,7 +346,8 @@ impl Store {
             self.setting("theme")?.and_then(|key: String| ThemeChoice::from_key(&key)).unwrap_or_default();
         // On unless turned off.
         let check_updates: bool = self.setting("check_updates")?.is_none_or(|value: String| value != "0");
-        Ok(Settings { mode, restore_delay, language, close_action, theme, check_updates })
+        let free_memory: bool = self.setting("free_memory")?.is_some_and(|value: String| value == "1");
+        Ok(Settings { mode, restore_delay, language, close_action, theme, check_updates, free_memory })
     }
 
     /// Saves `settings`.
@@ -358,7 +361,8 @@ impl Store {
         self.set_setting("language", settings.language.key())?;
         self.set_setting("close_action", settings.close_action.key())?;
         self.set_setting("theme", settings.theme.key())?;
-        self.set_setting("check_updates", if settings.check_updates { "1" } else { "0" })
+        self.set_setting("check_updates", if settings.check_updates { "1" } else { "0" })?;
+        self.set_setting("free_memory", if settings.free_memory { "1" } else { "0" })
     }
 
     /// When the daily update check last got GitHub's answer, in seconds since 1970; `None` if never.
@@ -519,6 +523,7 @@ mod tests {
         assert_eq!((first.mode, first.restore_delay), (Mode::Auto, DEFAULT_RESTORE_DELAY));
         assert_eq!(first.close_action, CloseAction::HideToTray);
         assert!(first.check_updates, "on by default");
+        assert!(!first.free_memory, "off by default");
         let changed: Settings = Settings {
             mode: Mode::Manual,
             restore_delay: Duration::from_secs(40),
@@ -526,6 +531,7 @@ mod tests {
             close_action: CloseAction::Quit,
             theme: ThemeChoice::Light,
             check_updates: false,
+            free_memory: true,
         };
         store.save_settings(&changed).expect("saved");
         assert_eq!(store.settings().expect("settings"), changed);

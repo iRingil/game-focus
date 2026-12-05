@@ -1,4 +1,4 @@
-//! The settings dialog: tabs (General, Appearance, About); on a settings tab one setting per row, its control on the
+//! The settings dialog: tabs (General, Appearance, Advanced, About); on a settings tab one setting per row, its control on the
 //! right, an info mark with a tooltip.
 
 use std::time::Duration;
@@ -31,6 +31,8 @@ pub(super) enum SettingsTab {
     General,
     /// The language and the theme.
     Appearance,
+    /// What GameFocus does around a game besides closing apps: freeing memory.
+    Advanced,
     /// About GameFocus.
     About,
 }
@@ -60,6 +62,7 @@ impl GameFocusApp {
                         match self.settings_tab {
                             SettingsTab::General => self.general_tab(ui),
                             SettingsTab::Appearance => self.appearance_tab(ui),
+                            SettingsTab::Advanced => self.advanced_tab(ui),
                             SettingsTab::About => self.about_tab(ui),
                         }
                     })
@@ -78,9 +81,10 @@ impl GameFocusApp {
     /// The row of tabs; About is marked while a newer version is out.
     fn settings_tabs(&mut self, ui: &mut Ui) {
         let mut tab: SettingsTab = self.settings_tab;
-        let options: [(SettingsTab, &str); 3] = [
+        let options: [(SettingsTab, &str); 4] = [
             (SettingsTab::General, self.text(Text::TabGeneral)),
             (SettingsTab::Appearance, self.text(Text::TabAppearance)),
+            (SettingsTab::Advanced, self.text(Text::TabAdvanced)),
             (SettingsTab::About, self.text(Text::About)),
         ];
         let tabs: Vec<egui::Response> = glyphs::segmented(ui, &mut tab, &options, TAB_WIDTH);
@@ -185,6 +189,18 @@ impl GameFocusApp {
                 app.settings.theme = choice;
                 app.save_settings();
                 theme::set_choice(ui.ctx(), choice);
+            }
+        });
+    }
+
+    /// Advanced: freeing memory for a game.
+    fn advanced_tab(&mut self, ui: &mut Ui) {
+        self.setting_row(ui, Text::FreeMemory, Text::FreeMemoryInfo, |app: &mut Self, ui: &mut Ui| {
+            let mut on: bool = app.settings.free_memory;
+            if glyphs::switch(ui, &mut on, app.text(Text::FreeMemory)).changed() {
+                app.settings.free_memory = on;
+                app.save_settings();
+                app.engine.send(Command::FreeMemory(on));
             }
         });
     }

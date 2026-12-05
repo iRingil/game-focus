@@ -1,5 +1,5 @@
-//! Auto mode's decisions: when a game starts, close the background apps; when no game has run for the restore delay,
-//! start them again. Pure logic: the caller says which game runs and what time it is.
+//! Auto mode's decisions: when a game starts, close the background apps (and free memory for it); when no game has
+//! run for the restore delay, start them again. Pure logic: the caller says which game runs and what time it is.
 
 use std::time::{Duration, Instant};
 
@@ -47,8 +47,10 @@ pub(crate) enum Phase {
 /// What the caller has to do now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Step {
-    /// Close the running background apps and remember them.
+    /// A game started: close the running background apps and remember them.
     CloseApps,
+    /// A game started again before the apps came back: they stay closed.
+    GameAgain,
     /// Start again the apps that were closed.
     RestoreApps,
 }
@@ -104,8 +106,13 @@ impl Watcher {
                 self.phase = Phase::Playing { game };
                 Some(Step::CloseApps)
             }
-            // A game runs again before the apps came back (another one, or the same restarted): they stay closed.
-            (Phase::Playing { .. } | Phase::Restoring { .. }, Some(game)) => {
+            // A game starts again before the apps came back (another one, or the same restarted): they stay closed.
+            (Phase::Restoring { .. }, Some(game)) => {
+                self.phase = Phase::Playing { game };
+                Some(Step::GameAgain)
+            }
+            // Still playing (or another game of the list took over).
+            (Phase::Playing { .. }, Some(game)) => {
                 self.phase = Phase::Playing { game };
                 None
             }
@@ -167,7 +174,7 @@ mod tests {
         let mut watcher: Watcher = Watcher::new(DELAY, false, start);
         assert_eq!(watcher.update(Some(GAME), start), Some(Step::CloseApps));
         assert_eq!(watcher.update(None, at(start, 5)), None);
-        assert_eq!(watcher.update(Some(AppId(8)), at(start, 10)), None);
+        assert_eq!(watcher.update(Some(AppId(8)), at(start, 10)), Some(Step::GameAgain));
         assert_eq!(watcher.update(None, at(start, 15)), None);
         assert_eq!(watcher.update(None, at(start, 25)), None);
         assert_eq!(watcher.update(None, at(start, 30)), Some(Step::RestoreApps));
@@ -180,7 +187,7 @@ mod tests {
         let mut watcher: Watcher = Watcher::new(DELAY, true, start);
         assert_eq!(watcher.update(None, at(start, 15)), Some(Step::RestoreApps));
         let mut playing: Watcher = Watcher::new(DELAY, true, start);
-        assert_eq!(playing.update(Some(GAME), at(start, 1)), None);
+        assert_eq!(playing.update(Some(GAME), at(start, 1)), Some(Step::GameAgain));
         assert_eq!(playing.phase(), Phase::Playing { game: GAME });
     }
 

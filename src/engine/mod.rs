@@ -22,7 +22,8 @@ use crate::engine::update::{Check, Outcome};
 use crate::engine::watcher::{Mode, Phase, Step, Watcher};
 use crate::i18n::{Language, Text, fill};
 use crate::system::autostart::{AutostartEntry, file_key};
-use crate::system::control::{self, CloseOutcome, Launch, StartError};
+use crate::system::control::{self, CloseOutcome, Launch, LaunchOrigin, StartError};
+use crate::system::memory::{self, Emptied, MemoryError};
 use crate::system::notify::Notifier;
 use crate::system::process::{ExeGroup, LaunchInfo, MemoryUse, ProcessError};
 
@@ -54,6 +55,8 @@ pub(crate) enum Command {
     Language(Language),
     /// The daily update check was turned on or off.
     UpdateChecks(bool),
+    /// Freeing memory for a game was turned on or off.
+    FreeMemory(bool),
     /// Close the running background apps (Manual mode).
     CloseAll,
     /// Start every background app that isn't running (Manual mode).
@@ -129,6 +132,8 @@ pub(crate) struct EngineSetup {
     pub(crate) language: Language,
     /// Whether GitHub is asked once a day for a newer version.
     pub(crate) check_updates: bool,
+    /// Whether memory is freed for a game when it starts.
+    pub(crate) free_memory: bool,
 }
 
 impl Engine {
@@ -233,6 +238,8 @@ struct Worker {
     playing: Option<AppId>,
     /// Whether GitHub is asked once a day for a newer version.
     check_updates: bool,
+    /// Whether memory is freed for a game when it starts.
+    free_memory: bool,
     /// When the worker started.
     started_at: Instant,
     /// The daily update check while it runs.
@@ -263,6 +270,7 @@ impl Worker {
             freed: HashMap::new(),
             playing: None,
             check_updates: setup.check_updates,
+            free_memory: setup.free_memory,
             started_at: Instant::now(),
             update_check: None,
             update_retry_at: None,
@@ -314,6 +322,7 @@ impl Worker {
             }
             Command::Language(language) => self.language = language,
             Command::UpdateChecks(on) => self.check_updates = on,
+            Command::FreeMemory(on) => self.free_memory = on,
             Command::CloseAll => self.close_apps(),
             Command::StartAll => self.start_all(),
             Command::Play(id) => self.play(id),
@@ -355,10 +364,17 @@ impl Worker {
         }
         let step: Option<Step> =
             self.watcher.as_mut().and_then(|watcher: &mut Watcher| watcher.update(game, Instant::now()));
-        match step {
-            Some(Step::CloseApps) => self.close_apps(),
-            Some(Step::RestoreApps) => self.restore_apps(),
-            None => self.report(running, None),
+        match (step, game) {
+            (Some(Step::CloseApps), Some(game)) => {
+                self.close_apps();
+                self.free_memory_for(game);
+            }
+            (Some(Step::GameAgain), Some(game)) => {
+                self.free_memory_for(game);
+                self.report(running, None);
+            }
+            (Some(Step::RestoreApps), _) => self.restore_apps(),
+            (Some(Step::CloseApps | Step::GameAgain), None) | (None, _) => self.report(running, None),
         }
     }
 
@@ -463,6 +479,44 @@ impl Worker {
         }
         self.notify_failures(Text::NotClosed, &failed);
         self.report_after_action();
+    }
+
+    /// Frees memory for the game `game` when the setting is on: empties the working sets of all other processes (the
+    /// game's and its launcher's spared) and flushes the file cache, then tells how much less memory is in use.
+    fn free_memory_for(&mut self, game: AppId) {
+        if !self.free_memory {
+            return;
+        }
+        let spared: Vec<u32> = self.game_pids(game);
+        let before: Option<u64> = MemoryUse::now().ok().map(|memory: MemoryUse| memory.used);
+        let emptied: Result<Emptied, MemoryError> = memory::empty_working_sets(&spared);
+        let flushed: Result<(), MemoryError> = memory::flush_file_cache();
+        let after: Option<u64> = MemoryUse::now().ok().map(|memory: MemoryUse| memory.used);
+        log::info!("memory freed for the game: {emptied:?}, file cache flushed: {flushed:?}");
+        match emptied.and(flushed) {
+            Ok(()) => {
+                let freed: u64 = before.zip(after).map_or(0, |(before, after)| before.saturating_sub(after));
+                self.tell(EventKind::MemoryFreed(freed));
+            }
+            Err(error) => self.tell(EventKind::Problem(Text::ProblemFreeMemory, vec![error.to_string()])),
+        }
+    }
+
+    /// The processes of the game `game` and of its launcher (when it has one).
+    fn game_pids(&mut self, game: AppId) -> Vec<u32> {
+        let Some(app) = self.apps.iter().find(|app: &&App| app.id == game).cloned() else { return Vec::new() };
+        let groups: Vec<ExeGroup> = self.running_groups();
+        let mut exes: Vec<PathBuf> = vec![app.exe_path.clone()];
+        if app.launch.origin == LaunchOrigin::User && app.launch.program != app.exe_path {
+            exes.push(app.launch.program.clone());
+        }
+        let mut pids: Vec<u32> = Vec::new();
+        for exe in &exes {
+            if let Some(group) = self.group_of(&groups, exe) {
+                pids.extend_from_slice(&group.pids);
+            }
+        }
+        pids
     }
 
     /// Starts again the apps closed by GameFocus that aren't running (Auto mode, after a game).

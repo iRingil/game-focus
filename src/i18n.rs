@@ -170,6 +170,8 @@ pub(crate) enum Text {
     EventAppsClosed,
     /// Event: {0} apps started.
     EventAppsStarted,
+    /// Status bar: memory was freed for a game; {0} how much less is in use.
+    EventMemoryFreed,
     /// Event: {0} the apps not closed.
     EventNotClosed,
     /// Event: {0} not started, its exe or folder {1} is not there.
@@ -190,6 +192,8 @@ pub(crate) enum Text {
     Remove,
     /// Problem: the settings were not saved; {0} the reason.
     ProblemSettingsNotSaved,
+    /// Status bar: freeing memory for a game failed; {0} why.
+    ProblemFreeMemory,
     /// Problem: a list was not changed; {0} the reason.
     ProblemListNotChanged,
     /// Problem: starting with Windows was not turned on or off; {0} the reason.
@@ -250,6 +254,12 @@ pub(crate) enum Text {
     TabGeneral,
     /// Settings tab: the language and the theme.
     TabAppearance,
+    /// Settings tab: what GameFocus does around a game besides closing apps.
+    TabAdvanced,
+    /// Setting: free memory for a game when it starts.
+    FreeMemory,
+    /// Info of the memory setting.
+    FreeMemoryInfo,
     /// About: what GameFocus does.
     AboutSummary,
     /// About: {0} the version.
@@ -408,6 +418,7 @@ impl Text {
             Self::EventLaunched => ("Starting {0}", "Запускаю {0}"),
             Self::EventAppsClosed => ("Closed {0} apps, freed {1}", "Закрыто программ: {0}, освобождено {1}"),
             Self::EventAppsStarted => ("Started {0} apps", "Запущено программ: {0}"),
+            Self::EventMemoryFreed => ("Memory freed for the game: {0}", "Память освобождена для игры: {0}"),
             Self::EventNotClosed => ("Could not close: {0}", "Не удалось закрыть: {0}"),
             Self::EventMissing => ("Could not start {0}: {1} is not there", "Не удалось запустить {0}: нет {1}"),
             Self::EventRefused => ("Could not start {0}: {1}", "Не удалось запустить {0}: {1}"),
@@ -430,6 +441,7 @@ impl Text {
             Self::RemoveQuestion => ("Remove {0} from the list?", "Убрать {0} из списка?"),
             Self::Remove => ("Remove", "Убрать"),
             Self::ProblemSettingsNotSaved => ("Settings not saved: {0}", "Настройки не сохранены: {0}"),
+            Self::ProblemFreeMemory => ("Memory not freed: {0}", "Память не освобождена: {0}"),
             Self::ProblemListNotChanged => ("The list was not changed: {0}", "Список не изменён: {0}"),
             Self::ProblemStartWithWindows => {
                 ("Start with Windows not changed: {0}", "Запуск вместе с Windows не изменён: {0}")
@@ -457,6 +469,12 @@ impl Text {
             Self::About => ("About", "О программе"),
             Self::TabGeneral => ("General", "Общие"),
             Self::TabAppearance => ("Appearance", "Оформление"),
+            Self::TabAdvanced => ("Advanced", "Дополнительно"),
+            Self::FreeMemory => ("Free memory when a game starts", "Освобождать память при запуске игры"),
+            Self::FreeMemoryInfo => (
+                "Auto mode. When a game starts, GameFocus moves the memory of all other programs out of RAM (the game and its launcher are left alone) and flushes the file cache of Windows. The programs load back what they use.",
+                "Режим «Авто». Когда запускается игра, GameFocus выгружает из оперативной памяти память всех остальных программ (игру и её лаунчер не трогает) и сбрасывает файловый кэш Windows. Программы подгружают обратно то, чем пользуются.",
+            ),
             Self::AboutSummary => (
                 "Closes the background apps you choose while a game runs, and starts them again after it, the way they ran.",
                 "Закрывает выбранные фоновые программы, пока идёт игра, и запускает их снова после неё — так, как они были запущены.",
@@ -554,7 +572,9 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 26] = [
+        let texts: [Text; 28] = [
+            Text::EventMemoryFreed,
+            Text::ProblemFreeMemory,
             Text::EventGameRunning,
             Text::EventGameEnded,
             Text::EventLaunched,
