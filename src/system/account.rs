@@ -18,7 +18,7 @@ use windows::core::{Owned, PWSTR};
 
 use crate::system::wide;
 
-/// Room for an account's name or domain, in UTF-16 units (user names have at most 256, domains fewer).
+/// Room for an account's name or domain, in UTF-16 units (usernames have at most 256, domains fewer).
 const NAME_UNITS: usize = 257;
 
 /// A Windows account: its domain (the computer's name for a local account) and user name.

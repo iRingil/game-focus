@@ -523,8 +523,8 @@ impl Worker {
         }
     }
 
-    /// Pauses Windows Update for games when the setting is on, unless GameFocus paused it already or it is paused or
-    /// turned off by something else; the end of the pause is remembered to resume it.
+    /// Pauses Windows Update for games when the setting is on, unless GameFocus paused it already, or it is paused
+    /// or turned off by something else; the end of the pause is remembered to resume it.
     fn pause_updates(&mut self) {
         if !self.pause_updates || self.paused_until().is_some() {
             return;

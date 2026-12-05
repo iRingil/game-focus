@@ -41,7 +41,7 @@ const DATE_VALUES: [&str; 2] = ["PausedFeatureDate", "PausedQualityDate"];
 /// The services of Windows Update: any of them turned off means updates are turned off.
 const SERVICES: [&str; 5] = ["wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc"];
 
-/// Start type of a service that is turned off.
+/// The `Start` value of a service that is turned off.
 const SERVICE_DISABLED: u32 = 4;
 
 /// Policies that turn updates (or their pause) off when set to 1: key under `Policies\...\WindowsUpdate`, value.
