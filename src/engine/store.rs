@@ -112,8 +112,10 @@ pub(crate) struct Settings {
     pub(crate) theme: ThemeChoice,
     /// Whether GitHub is asked once a day for a newer version.
     pub(crate) check_updates: bool,
-    /// Whether memory is freed for a game when it starts (Auto mode).
+    /// Whether memory is freed for games.
     pub(crate) free_memory: bool,
+    /// Whether Windows Update is paused while games run.
+    pub(crate) pause_updates: bool,
 }
 
 /// Where and how big the window was, in logical points: its normal (not maximized) place, and whether it was
@@ -347,7 +349,8 @@ impl Store {
         // On unless turned off.
         let check_updates: bool = self.setting("check_updates")?.is_none_or(|value: String| value != "0");
         let free_memory: bool = self.setting("free_memory")?.is_some_and(|value: String| value == "1");
-        Ok(Settings { mode, restore_delay, language, close_action, theme, check_updates, free_memory })
+        let pause_updates: bool = self.setting("pause_updates")?.is_some_and(|value: String| value == "1");
+        Ok(Settings { mode, restore_delay, language, close_action, theme, check_updates, free_memory, pause_updates })
     }
 
     /// Saves `settings`.
@@ -362,7 +365,26 @@ impl Store {
         self.set_setting("close_action", settings.close_action.key())?;
         self.set_setting("theme", settings.theme.key())?;
         self.set_setting("check_updates", if settings.check_updates { "1" } else { "0" })?;
-        self.set_setting("free_memory", if settings.free_memory { "1" } else { "0" })
+        self.set_setting("free_memory", if settings.free_memory { "1" } else { "0" })?;
+        self.set_setting("pause_updates", if settings.pause_updates { "1" } else { "0" })
+    }
+
+    /// The end of the pause of Windows Update that GameFocus made and has not resumed yet; `None` if there is none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn updates_paused_until(&self) -> Result<Option<String>, StoreError> {
+        Ok(self.setting("updates_paused_until")?.filter(|until: &String| !until.is_empty()))
+    }
+
+    /// Remembers the end of the pause of Windows Update that GameFocus made (`None`: it was resumed).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite fails.
+    pub(crate) fn set_updates_paused_until(&self, until: Option<&str>) -> Result<(), StoreError> {
+        self.set_setting("updates_paused_until", until.unwrap_or_default())
     }
 
     /// When the daily update check last got GitHub's answer, in seconds since 1970; `None` if never.
@@ -524,6 +546,7 @@ mod tests {
         assert_eq!(first.close_action, CloseAction::HideToTray);
         assert!(first.check_updates, "on by default");
         assert!(!first.free_memory, "off by default");
+        assert!(!first.pause_updates, "off by default");
         let changed: Settings = Settings {
             mode: Mode::Manual,
             restore_delay: Duration::from_secs(40),
@@ -532,12 +555,18 @@ mod tests {
             theme: ThemeChoice::Light,
             check_updates: false,
             free_memory: true,
+            pause_updates: true,
         };
         store.save_settings(&changed).expect("saved");
         assert_eq!(store.settings().expect("settings"), changed);
         assert_eq!(store.last_update_check().expect("read"), None);
         store.set_last_update_check(1_800_000_000).expect("stored");
         assert_eq!(store.last_update_check().expect("read"), Some(1_800_000_000));
+        assert_eq!(store.updates_paused_until().expect("read"), None);
+        store.set_updates_paused_until(Some("2026-12-06T06:15:32Z")).expect("stored");
+        assert_eq!(store.updates_paused_until().expect("read").as_deref(), Some("2026-12-06T06:15:32Z"));
+        store.set_updates_paused_until(None).expect("stored");
+        assert_eq!(store.updates_paused_until().expect("read"), None);
     }
 
     /// The window's place and its hidden state come back as stored; before anything is stored, there is no place.

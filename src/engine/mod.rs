@@ -26,6 +26,7 @@ use crate::system::control::{self, CloseOutcome, Launch, LaunchOrigin, StartErro
 use crate::system::memory::{self, Emptied, MemoryError};
 use crate::system::notify::Notifier;
 use crate::system::process::{ExeGroup, LaunchInfo, MemoryUse, ProcessError};
+use crate::system::updates::{self, UpdatesError};
 
 /// How often the running processes are checked.
 const POLL: Duration = Duration::from_secs(5);
@@ -55,8 +56,10 @@ pub(crate) enum Command {
     Language(Language),
     /// The daily update check was turned on or off.
     UpdateChecks(bool),
-    /// Freeing memory for a game was turned on or off.
+    /// Freeing memory for games was turned on or off.
     FreeMemory(bool),
+    /// Pausing Windows Update while games run was turned on or off.
+    PauseUpdates(bool),
     /// Close the running background apps (Manual mode).
     CloseAll,
     /// Start every background app that isn't running (Manual mode).
@@ -132,8 +135,10 @@ pub(crate) struct EngineSetup {
     pub(crate) language: Language,
     /// Whether GitHub is asked once a day for a newer version.
     pub(crate) check_updates: bool,
-    /// Whether memory is freed for a game when it starts.
+    /// Whether memory is freed for games.
     pub(crate) free_memory: bool,
+    /// Whether Windows Update is paused while games run.
+    pub(crate) pause_updates: bool,
 }
 
 impl Engine {
@@ -238,8 +243,10 @@ struct Worker {
     playing: Option<AppId>,
     /// Whether GitHub is asked once a day for a newer version.
     check_updates: bool,
-    /// Whether memory is freed for a game when it starts.
+    /// Whether memory is freed for games.
     free_memory: bool,
+    /// Whether Windows Update is paused while games run.
+    pause_updates: bool,
     /// When the worker started.
     started_at: Instant,
     /// The daily update check while it runs.
@@ -271,11 +278,16 @@ impl Worker {
             playing: None,
             check_updates: setup.check_updates,
             free_memory: setup.free_memory,
+            pause_updates: setup.pause_updates,
             started_at: Instant::now(),
             update_check: None,
             update_retry_at: None,
         };
         worker.set_mode(setup.mode);
+        // A pause left by GameFocus ended in the middle (no apps wait to come back): resume it.
+        if worker.closed().is_empty() {
+            worker.resume_updates();
+        }
         worker
     }
 
@@ -323,9 +335,11 @@ impl Worker {
             Command::Language(language) => self.language = language,
             Command::UpdateChecks(on) => self.check_updates = on,
             Command::FreeMemory(on) => self.free_memory = on,
+            Command::PauseUpdates(on) => self.pause_updates = on,
             Command::CloseAll => {
                 self.close_apps();
                 self.free_memory();
+                self.pause_updates();
             }
             Command::StartAll => self.start_all(),
             Command::Play(id) => self.play(id),
@@ -371,6 +385,7 @@ impl Worker {
             Some(Step::CloseApps) => {
                 self.close_apps();
                 self.free_memory();
+                self.pause_updates();
             }
             Some(Step::GameAgain) => {
                 self.free_memory();
@@ -505,6 +520,63 @@ impl Worker {
         }
     }
 
+    /// Pauses Windows Update for games when the setting is on, unless GameFocus paused it already or it is paused or
+    /// turned off by something else; the end of the pause is remembered to resume it.
+    fn pause_updates(&mut self) {
+        if !self.pause_updates || self.paused_until().is_some() {
+            return;
+        }
+        match updates::blocker() {
+            Ok(Some(blocker)) => {
+                log::info!("Windows Update left alone: {blocker:?}");
+                self.tell(EventKind::UpdatesLeftAlone);
+            }
+            Ok(None) => match updates::pause() {
+                Ok(until) => {
+                    if let Err(error) = self.store.set_updates_paused_until(Some(&until)) {
+                        log::error!("cannot remember the pause of Windows Update: {error}");
+                    }
+                    self.tell(EventKind::UpdatesPaused);
+                }
+                Err(error) => self.tell_updates_problem(Text::ProblemPauseUpdates, &error),
+            },
+            Err(error) => self.tell_updates_problem(Text::ProblemPauseUpdates, &error),
+        }
+    }
+
+    /// Resumes Windows Update if GameFocus paused it (whatever the setting is now); a pause changed since by someone
+    /// else is left as it is.
+    fn resume_updates(&mut self) {
+        let Some(until) = self.paused_until() else { return };
+        match updates::resume(&until) {
+            Ok(resumed) => {
+                if resumed {
+                    self.tell(EventKind::UpdatesResumed);
+                } else {
+                    log::info!("the pause of Windows Update was changed by someone else: left as it is");
+                }
+                if let Err(error) = self.store.set_updates_paused_until(None) {
+                    log::error!("cannot forget the pause of Windows Update: {error}");
+                }
+            }
+            Err(error) => self.tell_updates_problem(Text::ProblemResumeUpdates, &error),
+        }
+    }
+
+    /// The end of the pause of Windows Update that GameFocus made, if it made one (`None` when the database fails).
+    fn paused_until(&self) -> Option<String> {
+        self.store
+            .updates_paused_until()
+            .inspect_err(|error: &store::StoreError| log::warn!("cannot read the pause of Windows Update: {error}"))
+            .ok()
+            .flatten()
+    }
+
+    /// Tells a failure to pause or resume Windows Update with the text `text`.
+    fn tell_updates_problem(&self, text: Text, error: &UpdatesError) {
+        self.tell(EventKind::Problem(text, vec![error.to_string()]));
+    }
+
     /// The running processes of the games of the list and of their launchers.
     fn game_pids(&mut self) -> Vec<u32> {
         let groups: Vec<ExeGroup> = self.running_groups();
@@ -524,10 +596,12 @@ impl Worker {
         pids
     }
 
-    /// Starts again the apps closed by GameFocus that aren't running (Auto mode, after a game).
+    /// Starts again the apps closed by GameFocus that aren't running (Auto mode, after a game), and resumes Windows
+    /// Update if GameFocus paused it.
     fn restore_apps(&mut self) {
         let closed: Vec<ClosedApp> = self.closed();
         self.start_apps(closed);
+        self.resume_updates();
     }
 
     /// Starts every background app that isn't running: closed ones as they ran, the others as they were added.
@@ -545,6 +619,7 @@ impl Worker {
             })
             .collect();
         self.start_apps(launches);
+        self.resume_updates();
         // Auto mode has nothing left to restore.
         if self.mode == Mode::Auto {
             self.set_mode(Mode::Auto);

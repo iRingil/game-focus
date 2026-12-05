@@ -31,7 +31,7 @@ pub(super) enum SettingsTab {
     General,
     /// The language and the theme.
     Appearance,
-    /// What GameFocus does for games besides closing apps: freeing memory.
+    /// What GameFocus does for games besides closing apps: freeing memory, pausing Windows Update.
     Advanced,
     /// About GameFocus.
     About,
@@ -193,7 +193,7 @@ impl GameFocusApp {
         });
     }
 
-    /// Advanced: freeing memory for games.
+    /// Advanced: freeing memory and pausing Windows Update for games.
     fn advanced_tab(&mut self, ui: &mut Ui) {
         self.setting_row(ui, Text::FreeMemory, Text::FreeMemoryInfo, |app: &mut Self, ui: &mut Ui| {
             let mut on: bool = app.settings.free_memory;
@@ -201,6 +201,14 @@ impl GameFocusApp {
                 app.settings.free_memory = on;
                 app.save_settings();
                 app.engine.send(Command::FreeMemory(on));
+            }
+        });
+        self.setting_row(ui, Text::PauseUpdates, Text::PauseUpdatesInfo, |app: &mut Self, ui: &mut Ui| {
+            let mut on: bool = app.settings.pause_updates;
+            if glyphs::switch(ui, &mut on, app.text(Text::PauseUpdates)).changed() {
+                app.settings.pause_updates = on;
+                app.save_settings();
+                app.engine.send(Command::PauseUpdates(on));
             }
         });
     }

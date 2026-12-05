@@ -172,6 +172,12 @@ pub(crate) enum Text {
     EventAppsStarted,
     /// Status bar: memory was freed for games; {0} how much less is in use.
     EventMemoryFreed,
+    /// Status bar: Windows Update was paused for games.
+    EventUpdatesPaused,
+    /// Status bar: Windows Update was resumed.
+    EventUpdatesResumed,
+    /// Status bar: Windows Update was left alone, paused or turned off already.
+    EventUpdatesLeftAlone,
     /// Event: {0} the apps not closed.
     EventNotClosed,
     /// Event: {0} not started, its exe or folder {1} is not there.
@@ -194,6 +200,10 @@ pub(crate) enum Text {
     ProblemSettingsNotSaved,
     /// Status bar: freeing memory for games failed; {0} why.
     ProblemFreeMemory,
+    /// Status bar: pausing Windows Update failed; {0} why.
+    ProblemPauseUpdates,
+    /// Status bar: resuming Windows Update failed; {0} why.
+    ProblemResumeUpdates,
     /// Problem: a list was not changed; {0} the reason.
     ProblemListNotChanged,
     /// Problem: starting with Windows was not turned on or off; {0} the reason.
@@ -260,6 +270,10 @@ pub(crate) enum Text {
     FreeMemory,
     /// Info of the memory setting.
     FreeMemoryInfo,
+    /// Setting: pause Windows Update while games run.
+    PauseUpdates,
+    /// Info of the update pause setting.
+    PauseUpdatesInfo,
     /// About: what GameFocus does.
     AboutSummary,
     /// About: {0} the version.
@@ -419,6 +433,12 @@ impl Text {
             Self::EventAppsClosed => ("Closed {0} apps, freed {1}", "Закрыто программ: {0}, освобождено {1}"),
             Self::EventAppsStarted => ("Started {0} apps", "Запущено программ: {0}"),
             Self::EventMemoryFreed => ("Memory freed: {0}", "Память освобождена: {0}"),
+            Self::EventUpdatesPaused => ("Windows Update paused", "Обновления Windows приостановлены"),
+            Self::EventUpdatesResumed => ("Windows Update resumed", "Обновления Windows возобновлены"),
+            Self::EventUpdatesLeftAlone => (
+                "Windows Update not paused: it is paused or turned off already",
+                "Обновления Windows не приостановлены: они уже на паузе или отключены",
+            ),
             Self::EventNotClosed => ("Could not close: {0}", "Не удалось закрыть: {0}"),
             Self::EventMissing => ("Could not start {0}: {1} is not there", "Не удалось запустить {0}: нет {1}"),
             Self::EventRefused => ("Could not start {0}: {1}", "Не удалось запустить {0}: {1}"),
@@ -442,6 +462,12 @@ impl Text {
             Self::Remove => ("Remove", "Убрать"),
             Self::ProblemSettingsNotSaved => ("Settings not saved: {0}", "Настройки не сохранены: {0}"),
             Self::ProblemFreeMemory => ("Memory not freed: {0}", "Память не освобождена: {0}"),
+            Self::ProblemPauseUpdates => {
+                ("Windows Update not paused: {0}", "Обновления Windows не приостановлены: {0}")
+            }
+            Self::ProblemResumeUpdates => {
+                ("Windows Update not resumed: {0}", "Обновления Windows не возобновлены: {0}")
+            }
             Self::ProblemListNotChanged => ("The list was not changed: {0}", "Список не изменён: {0}"),
             Self::ProblemStartWithWindows => {
                 ("Start with Windows not changed: {0}", "Запуск вместе с Windows не изменён: {0}")
@@ -474,6 +500,11 @@ impl Text {
             Self::FreeMemoryInfo => (
                 "When a game starts in Auto mode, and on Close all in Manual mode, GameFocus moves the memory of all other programs out of RAM (games of the list and their launchers are left alone) and flushes the file cache of Windows. The programs load back what they use.",
                 "Когда запускается игра в режиме «Авто» и по кнопке «Закрыть все» в режиме «Ручной», GameFocus выгружает из оперативной памяти память всех остальных программ (игры из списка и их лаунчеры не трогает) и сбрасывает файловый кэш Windows. Программы подгружают обратно то, чем пользуются.",
+            ),
+            Self::PauseUpdates => ("Pause Windows Update during games", "Пауза обновлений Windows на время игры"),
+            Self::PauseUpdatesInfo => (
+                "When a game starts in Auto mode, and on Close all in Manual mode, GameFocus pauses Windows Update the way Settings does, for a day at most, and resumes it when the background apps start again. Updates already paused, or turned off by a service or a policy, are left alone.",
+                "Когда запускается игра в режиме «Авто» и по кнопке «Закрыть все» в режиме «Ручной», GameFocus приостанавливает обновления Windows так же, как «Параметры», не больше чем на сутки, и возобновляет их, когда фоновые программы запускаются снова. Если обновления уже на паузе или отключены службой либо политикой, GameFocus их не трогает.",
             ),
             Self::AboutSummary => (
                 "Closes the background apps you choose while a game runs, and starts them again after it, the way they ran.",
@@ -572,9 +603,11 @@ mod tests {
     /// Both languages have the same places in every text with values.
     #[test]
     fn translations_keep_the_places() {
-        let texts: [Text; 28] = [
+        let texts: [Text; 30] = [
             Text::EventMemoryFreed,
             Text::ProblemFreeMemory,
+            Text::ProblemPauseUpdates,
+            Text::ProblemResumeUpdates,
             Text::EventGameRunning,
             Text::EventGameEnded,
             Text::EventLaunched,

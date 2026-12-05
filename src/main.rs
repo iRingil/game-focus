@@ -157,6 +157,7 @@ fn main() -> anyhow::Result<()> {
                 language: settings.language,
                 check_updates: settings.check_updates,
                 free_memory: settings.free_memory,
+                pause_updates: settings.pause_updates,
             };
             let engine: Engine = Engine::start(&store_path, setup, move || wake_ctx.request_repaint())?;
             // 5. The tray icon, made here on the event loop's thread as it needs. Without it the app still works.

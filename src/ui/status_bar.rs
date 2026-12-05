@@ -65,6 +65,9 @@ impl GameFocusApp {
             EventKind::AppsClosed { count, freed } => {
                 fill(self.text(Text::EventAppsClosed), &[&count.to_string(), &self.size_text(*freed)])
             }
+            EventKind::UpdatesPaused => self.text(Text::EventUpdatesPaused).to_owned(),
+            EventKind::UpdatesResumed => self.text(Text::EventUpdatesResumed).to_owned(),
+            EventKind::UpdatesLeftAlone => self.text(Text::EventUpdatesLeftAlone).to_owned(),
             EventKind::MemoryFreed(freed) => fill(self.text(Text::EventMemoryFreed), &[&self.size_text(*freed)]),
             EventKind::AppsStarted(count) => fill(self.text(Text::EventAppsStarted), &[&count.to_string()]),
             EventKind::NotClosed(apps) => fill(self.text(Text::EventNotClosed), &[&apps.join(", ")]),

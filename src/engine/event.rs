@@ -66,6 +66,12 @@ pub(crate) enum EventKind {
     },
     /// Memory was freed for games: how much less is in use right after, in bytes.
     MemoryFreed(u64),
+    /// Windows Update was paused for games.
+    UpdatesPaused,
+    /// Windows Update, paused by GameFocus, was resumed.
+    UpdatesResumed,
+    /// Windows Update was left alone: it was paused already, or turned off.
+    UpdatesLeftAlone,
     /// Background apps were started: how many.
     AppsStarted(usize),
     /// These apps could not be closed; their names.
