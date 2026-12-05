@@ -220,28 +220,31 @@ pub(crate) fn segmented<T: Copy + PartialEq>(
         .corner_radius(CornerRadius::same(9))
         .inner_margin(egui::Margin::same(3))
         .show(ui, |ui: &mut Ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for &(option, label) in options {
-                let selected: bool = *value == option;
-                let caption: egui::RichText = if selected {
-                    egui::RichText::new(label).font(theme::strong(14.5)).color(text)
-                } else {
-                    egui::RichText::new(label).color(muted)
-                };
-                let (fill, rim): (Color32, Stroke) =
-                    if selected { (raised, Stroke::new(1.0, line)) } else { (Color32::TRANSPARENT, Stroke::NONE) };
-                let button: egui::Button<'_> = egui::Button::new(caption)
-                    .fill(fill)
-                    .stroke(rim)
-                    .corner_radius(CornerRadius::same(theme::RADIUS))
-                    .min_size(Vec2::new(min_width, 28.0))
-                    .selected(selected);
-                let response: Response = ui.add(button);
-                if response.clicked() {
-                    *value = option;
+            // The segments stand in a row wherever the switch is placed (a dialog lays its content out in a column).
+            ui.horizontal(|ui: &mut Ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for &(option, label) in options {
+                    let selected: bool = *value == option;
+                    let caption: egui::RichText = if selected {
+                        egui::RichText::new(label).font(theme::strong(14.5)).color(text)
+                    } else {
+                        egui::RichText::new(label).color(muted)
+                    };
+                    let (fill, rim): (Color32, Stroke) =
+                        if selected { (raised, Stroke::new(1.0, line)) } else { (Color32::TRANSPARENT, Stroke::NONE) };
+                    let button: egui::Button<'_> = egui::Button::new(caption)
+                        .fill(fill)
+                        .stroke(rim)
+                        .corner_radius(CornerRadius::same(theme::RADIUS))
+                        .min_size(Vec2::new(min_width, 28.0))
+                        .selected(selected);
+                    let response: Response = ui.add(button);
+                    if response.clicked() {
+                        *value = option;
+                    }
+                    responses.push(response);
                 }
-                responses.push(response);
-            }
+            });
         });
     responses
 }
