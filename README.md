@@ -64,8 +64,8 @@ your games, and GameFocus takes care of the rest: no closing and reopening by ha
 ## Features
 
 - **Auto mode.** Every five seconds GameFocus looks for the games in your list. When one starts, the running
-  background apps close; when no game has run for the restore delay (15 seconds by default, Settings), they start
-  again. An app you start yourself during the game is left alone and isn't started twice.
+  background apps close; when no game has run for the restore delay (15 seconds by default, Settings → Advanced),
+  they start again. An app you start yourself during the game is left alone and isn't started twice.
 - **Manual mode.** Nothing is watched: **Close all** and **Start all** close and start the background apps when you
   click them, in the window or in the tray menu. The ⓘ next to the mode switch tells the two apart.
 - **Back the way they ran.** When an app is closed, GameFocus notes how it was started: the switches of its own
@@ -77,6 +77,13 @@ your games, and GameFocus takes care of the rest: no closing and reopening by ha
 - **Games and launchers.** A game is added by its exe, with optional arguments. If it starts through a launcher, Play
   starts the launcher (online games may need what it passes), and the background apps close only when the game
   itself runs. A switch has Play start it as administrator.
+- **More memory for the game, if you want it.** With Settings → Advanced → Free memory for games, when a game starts
+  (and on Close all in Manual mode) GameFocus also moves the memory of all other programs out of RAM, the games of the
+  list and their launchers excepted, and flushes the file cache of Windows; the status bar tells how much less memory
+  is in use. The programs load back what they use. It is off by default.
+- **Windows Update waits.** With Settings → Advanced → Pause Windows Update during games, updates are paused the way
+  Settings → Windows Update pauses them while the background apps are closed, for a day at most, and resumed when
+  they come back. Updates already paused, or turned off by a service or a policy, are left alone. Off by default.
 - **Memory at a glance.** A bar shows what Windows and other apps use, what the running background apps hold and, while
   they are closed, how much closing them freed; each app in the list shows its own share.
 - **Survives a restart.** The apps closed for a game are remembered: after a restart of GameFocus or of Windows
@@ -93,8 +100,8 @@ your games, and GameFocus takes care of the rest: no closing and reopening by ha
 - **Two languages.** English and Russian.
 - **Light and dark themes**, or the one Windows uses.
 
-GameFocus does **not** "clean" memory (trimming working sets, flushing the standby list): that only moves pages to the
-page file and makes games stutter. It frees memory by closing what you don't need while you play.
+GameFocus frees memory first of all by closing what you don't need while you play. It never flushes the standby list
+(the cache of recently used files): a game would then load from disk what was already in memory.
 
 ## Installation
 
@@ -104,6 +111,8 @@ run it. It runs on 64-bit Windows 10 and 11.
 The installer asks for administrator rights and installs GameFocus for all users into `C:\Program Files\GameFocus`,
 with a Start menu shortcut and an entry in Installed apps to uninstall it. GameFocus itself always runs as
 administrator: it closes and starts apps that may run with these rights and reads how other programs were started.
+It works for the account signed in to Windows, which must be an administrator: started from a standard account with
+another administrator's password, it says so and quits.
 
 The app is not code-signed yet, so Windows SmartScreen may warn about it: click **More info → Run anyway**. To be
 sure the file is the one GitHub built, compare its SHA-256 with `SHA256SUMS.txt` of the release, or check its build
@@ -117,6 +126,7 @@ provenance with `gh attestation verify GameFocus-<version>-setup.exe -R iRingil/
 | The log of this run and of the one before            | `%LOCALAPPDATA%\GameFocus\GameFocus.log`, `GameFocus.old.log` |
 | Start with Windows, when turned on in the settings   | the task `GameFocus (<user>)` in Task Scheduler           |
 | Name of the app's notifications                      | `HKCU\Software\Classes\AppUserModelId\iRingil.GameFocus`  |
+| The pause of Windows Update, while it lasts          | `HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings`       |
 
 Uninstalling removes the task, the notification registration and the app's entries among the notification area icons,
 and asks whether to delete the settings and the lists as well.
@@ -137,6 +147,7 @@ To do its job it reads, on this PC only:
   quietly.
 - **Installed programs** (Installed apps entries, Steam and Epic Games libraries), to name an app whose exe has no
   name of its own.
+- **Windows Update settings** (its pause, its services and policies), only when the pause during games is turned on.
 
 How each listed app is started, its arguments included, is kept in the database above and nowhere else.
 
