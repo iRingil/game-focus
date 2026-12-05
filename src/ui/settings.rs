@@ -26,12 +26,12 @@ const TAB_WIDTH: f32 = 110.0;
 /// A tab of the settings dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum SettingsTab {
-    /// How GameFocus works: the restore delay, autostart, the close button, the update check.
+    /// Autostart, the close button, the update check.
     #[default]
     General,
     /// The language and the theme.
     Appearance,
-    /// What GameFocus does for games besides closing apps: freeing memory, pausing Windows Update.
+    /// What GameFocus does around games: when the apps come back, freeing memory, pausing Windows Update.
     Advanced,
     /// About GameFocus.
     About,
@@ -99,19 +99,8 @@ impl GameFocusApp {
         self.settings_tab = tab;
     }
 
-    /// General: the restore delay, starting with Windows, the close button, the daily update check.
+    /// General: starting with Windows, the close button, the daily update check.
     fn general_tab(&mut self, ui: &mut Ui) {
-        self.setting_row(ui, Text::RestoreDelay, Text::RestoreDelayInfo, |app: &mut Self, ui: &mut Ui| {
-            let mut seconds: u64 = app.settings.restore_delay.as_secs();
-            let suffix: String = format!(" {}", app.text(Text::Seconds));
-            let delay: egui::DragValue<'_> =
-                egui::DragValue::new(&mut seconds).range(0..=MAX_RESTORE_DELAY_SECONDS).suffix(suffix);
-            if ui.add_sized(Vec2::new(SETTING_CONTROL_WIDTH, 30.0), delay).changed() {
-                app.settings.restore_delay = Duration::from_secs(seconds);
-                app.save_settings();
-                app.engine.send(Command::RestoreDelay(app.settings.restore_delay));
-            }
-        });
         self.setting_row(ui, Text::StartWithWindows, Text::StartWithWindowsHint, |app: &mut Self, ui: &mut Ui| {
             let mut starts: bool = app.starts_with_windows;
             if glyphs::switch(ui, &mut starts, app.text(Text::StartWithWindows)).changed() {
@@ -193,8 +182,19 @@ impl GameFocusApp {
         });
     }
 
-    /// Advanced: freeing memory and pausing Windows Update for games.
+    /// Advanced: the restore delay, freeing memory and pausing Windows Update for games.
     fn advanced_tab(&mut self, ui: &mut Ui) {
+        self.setting_row(ui, Text::RestoreDelay, Text::RestoreDelayInfo, |app: &mut Self, ui: &mut Ui| {
+            let mut seconds: u64 = app.settings.restore_delay.as_secs();
+            let suffix: String = format!(" {}", app.text(Text::Seconds));
+            let delay: egui::DragValue<'_> =
+                egui::DragValue::new(&mut seconds).range(0..=MAX_RESTORE_DELAY_SECONDS).suffix(suffix);
+            if ui.add_sized(Vec2::new(SETTING_CONTROL_WIDTH, 30.0), delay).changed() {
+                app.settings.restore_delay = Duration::from_secs(seconds);
+                app.save_settings();
+                app.engine.send(Command::RestoreDelay(app.settings.restore_delay));
+            }
+        });
         self.setting_row(ui, Text::FreeMemory, Text::FreeMemoryInfo, |app: &mut Self, ui: &mut Ui| {
             let mut on: bool = app.settings.free_memory;
             if glyphs::switch(ui, &mut on, app.text(Text::FreeMemory)).changed() {

@@ -503,8 +503,8 @@ impl Text {
             ),
             Self::PauseUpdates => ("Pause Windows Update during games", "Пауза обновлений Windows на время игры"),
             Self::PauseUpdatesInfo => (
-                "When a game starts in Auto mode, and on Close all in Manual mode, GameFocus pauses Windows Update the way Settings does, for a day at most, and resumes it when the background apps start again. Updates already paused, or turned off by a service or a policy, are left alone.",
-                "Когда запускается игра в режиме «Авто» и по кнопке «Закрыть все» в режиме «Ручной», GameFocus приостанавливает обновления Windows так же, как «Параметры», не больше чем на сутки, и возобновляет их, когда фоновые программы запускаются снова. Если обновления уже на паузе или отключены службой либо политикой, GameFocus их не трогает.",
+                "When a game starts in Auto mode, and on Close all in Manual mode, GameFocus pauses Windows Update the way Settings does and resumes it when the background apps start again. Updates already paused, or turned off by a service or a policy, are left alone. If a tweaker turns updates off for you, this is not needed.",
+                "Когда запускается игра в режиме «Авто» и по кнопке «Закрыть все» в режиме «Ручной», GameFocus приостанавливает обновления Windows так же, как «Параметры», и возобновляет их, когда фоновые программы запускаются снова. Если обновления уже на паузе или отключены службой либо политикой, GameFocus их не трогает. Если обновления у вас отключены каким-либо твикером, эту опцию можно не включать.",
             ),
             Self::AboutSummary => (
                 "Closes the background apps you choose while a game runs, and starts them again after it, the way they ran.",
