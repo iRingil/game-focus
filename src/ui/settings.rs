@@ -24,7 +24,7 @@ const SETTING_CONTROL_WIDTH: f32 = 200.0;
 const TAB_WIDTH: f32 = 110.0;
 
 /// A tab of the settings dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(super) enum SettingsTab {
     /// Autostart, the close button, the update check.
     #[default]
@@ -35,6 +35,11 @@ pub(super) enum SettingsTab {
     Advanced,
     /// About GameFocus.
     About,
+}
+
+impl SettingsTab {
+    /// Every tab, in order.
+    const ALL: &'static [Self] = &[Self::General, Self::Appearance, Self::Advanced, Self::About];
 }
 
 impl GameFocusApp {
@@ -53,22 +58,11 @@ impl GameFocusApp {
                 ui.add_space(12.0);
                 self.settings_tabs(ui);
                 ui.add_space(14.0);
-                // The tabs differ in height: keep the dialog as tall as the tallest one seen, so it doesn't jump.
-                let tallest: egui::Id = egui::Id::unique("settings-tallest-tab");
-                let least: f32 = ui.data(|data: &egui::util::IdTypeMap| data.get_temp::<f32>(tallest)).unwrap_or(0.0);
-                let drawn: egui::Response = ui
-                    .vertical(|ui: &mut Ui| {
-                        ui.set_min_height(least);
-                        match self.settings_tab {
-                            SettingsTab::General => self.general_tab(ui),
-                            SettingsTab::Appearance => self.appearance_tab(ui),
-                            SettingsTab::Advanced => self.advanced_tab(ui),
-                            SettingsTab::About => self.about_tab(ui),
-                        }
-                    })
-                    .response;
-                ui.data_mut(|data: &mut egui::util::IdTypeMap| {
-                    data.insert_temp(tallest, least.max(drawn.rect.height()));
+                // The tabs differ in height: the dialog keeps the height of the tallest, so it doesn't jump.
+                let height: f32 = self.tallest_tab(ui, width);
+                ui.vertical(|ui: &mut Ui| {
+                    ui.set_min_height(height);
+                    self.tab(ui, self.settings_tab);
                 });
                 ui.add_space(14.0);
                 close = dialog_close_button(ui, self.text(Text::Close));
@@ -76,6 +70,35 @@ impl GameFocusApp {
         if close || response.should_close() {
             self.settings_open = false;
         }
+    }
+
+    /// The content of `tab`.
+    fn tab(&mut self, ui: &mut Ui, tab: SettingsTab) {
+        match tab {
+            SettingsTab::General => self.general_tab(ui),
+            SettingsTab::Appearance => self.appearance_tab(ui),
+            SettingsTab::Advanced => self.advanced_tab(ui),
+            SettingsTab::About => self.about_tab(ui),
+        }
+    }
+
+    /// The height of the tallest tab at `width`: measured once per language and width, by drawing every tab unseen.
+    fn tallest_tab(&mut self, ui: &mut Ui, width: f32) -> f32 {
+        let key: egui::Id = egui::Id::unique(("settings-tallest-tab", self.settings.language.key(), width.to_bits()));
+        if let Some(height) = ui.data(|data: &egui::util::IdTypeMap| data.get_temp::<f32>(key)) {
+            return height;
+        }
+        let area: egui::Rect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(width, f32::INFINITY));
+        let mut tallest: f32 = 0.0;
+        for &tab in SettingsTab::ALL {
+            let mut probe: Ui =
+                ui.new_child(egui::UiBuilder::new().id_salt(("measure", tab)).max_rect(area).invisible());
+            probe.set_width(width);
+            self.tab(&mut probe, tab);
+            tallest = tallest.max(probe.min_rect().height());
+        }
+        ui.data_mut(|data: &mut egui::util::IdTypeMap| data.insert_temp(key, tallest));
+        tallest
     }
 
     /// The row of tabs; About is marked while a newer version is out.
