@@ -27,7 +27,7 @@ jobs:
           toolchain: 1.99.1
           components: rustfmt, clippy
       - name: Install cargo-audit
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: cargo-audit@0.23.0
       - name: cargo audit
@@ -40,7 +40,7 @@ jobs:
         run: cargo test --locked
       # Writes the third-party license notices shipped with the app (build.cmd runs it).
       - name: Install cargo-about
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: cargo-about@0.9.3
       # Inno Setup 7: the official release, pinned and checked by its SHA-256.
