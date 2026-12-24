@@ -27,7 +27,7 @@ rfd = "0.18.0"
 # The update check: GitHub's answer about the latest release (JSON).
 serde_json = "1.0.154"
 # The settings database (SQLite built in, no DLL to ship).
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 # Windows notifications (toasts) naming apps that could not be closed or started.
 tauri-winrt-notification = "0.8.1"
 # Error types of the modules.
