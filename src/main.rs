@@ -127,7 +127,7 @@ fn run() -> anyhow::Result<()> {
     // GameFocus serves the account signed in: with another one's rights it would keep that one's lists and sign-in
     // task, and start the player's apps as that account.
     if let Some((own, signed_in)) = other_account() {
-        log::error!("started as {own} while {signed_in} is signed in: quitting");
+        log::error!("started as another account than the one signed in: quitting");
         let text: &str = Language::of_system().text(Text::OtherAccount);
         notify::error_box(&fill(text, &[&own.to_string(), &signed_in.to_string()]));
         return Ok(());
