@@ -29,11 +29,11 @@ serde_json = "1.0.154"
 # The settings database (SQLite built in, no DLL to ship).
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 # Windows notifications (toasts) naming apps that could not be closed or started.
-tauri-winrt-notification = "0.8.1"
+tauri-winrt-notification = "0.9.0"
 # Error types of the modules.
 thiserror = "2.0.21"
 # The tray icon and its menu.
-tray-icon = "0.28.0"
+tray-icon = "0.29.0"
 # The update check: one HTTPS request to GitHub's API (TLS by rustls, no DLL to ship).
 ureq = "3.5.2"
 # Win32 calls: the process list, reading how a process was launched, closing and starting processes.
